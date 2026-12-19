@@ -1,0 +1,29 @@
+/* Ahoy Rush!: strony prawne i wsparcie. Bez zewnętrznych zasobów (żadnych Google Fonts ani skryptów). */
+@font-face{font-family:"Nunito";font-weight:900;font-display:swap;src:url(fonts/nunito-latin-900-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-family:"Nunito";font-weight:900;font-display:swap;src:url(fonts/nunito-latin-ext-900-normal.woff2) format("woff2");unicode-range:U+0100-024F}
+:root{--navy:#1E2A5A;--sky:#3DBDEB;--sky2:#1E8FD0;--ink:#26305E;--ink2:#56608A;--mint:#3FCB4A;--cream:#F3F9FF}
+*{box-sizing:border-box}
+html{background:linear-gradient(#5ED0F5,#2EA9E3 60%,#1E8FD0) fixed}
+body{margin:0;font:17px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink)}
+.wrap{max-width:760px;margin:0 auto;padding:18px 16px 48px}
+header{text-align:center;padding:10px 0 6px}
+header img{width:min(300px,58vw);height:auto;filter:drop-shadow(0 4px 0 rgba(30,42,90,.35))}
+nav{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px 0 18px}
+nav a{font:900 15px "Nunito",sans-serif;color:var(--navy);background:#fff;border:3px solid var(--navy);border-radius:999px;padding:5px 14px;text-decoration:none;box-shadow:0 3px 0 var(--navy)}
+nav a.on{background:#FFD23F}
+main{background:var(--cream);border:4px solid var(--navy);border-radius:28px;padding:22px 22px 26px;box-shadow:0 6px 0 var(--navy)}
+h1,h2,h3{font-family:"Nunito",sans-serif;font-weight:900;color:var(--navy);line-height:1.2}
+h1{font-size:30px;margin:0 0 4px}
+h2{font-size:21px;margin:28px 0 6px}
+h3{font-size:17px;margin:18px 0 4px}
+p,li{margin:6px 0}
+.meta{color:var(--ink2);font-size:14px;margin:0 0 14px}
+.box{background:#fff;border:3px solid #BFE6FA;border-radius:18px;padding:10px 16px;margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:15px;margin:10px 0}
+th,td{border:2px solid #BFE6FA;padding:7px 9px;text-align:left;vertical-align:top}
+th{background:#E3F4FD;font-family:"Nunito",sans-serif;font-weight:900;color:var(--navy)}
+a{color:var(--sky2);font-weight:600}
+.lang{display:block;text-align:right;font-size:14px;margin:0 0 8px}
+footer{text-align:center;color:#fff;font-size:14px;margin-top:22px;text-shadow:0 1px 0 rgba(30,42,90,.5)}
+footer a{color:#fff}
+@media (max-width:520px){main{padding:16px 15px 20px;border-radius:22px}h1{font-size:25px}table{font-size:14px}}
