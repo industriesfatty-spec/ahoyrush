@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Ahoy Rush!</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Ahoy Rush! is a colorful harbor puzzle. Send out the boats in the right order and get every sailor on board.">
+<meta name="robots" content="noindex">
+<style>
+  :root { --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #8FD6F6; position: fixed; inset: 0; overscroll-behavior: none; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+  /* ekran ładowania (19.12, wzór BTF): ilustracja z naszymi marynarzami, logo serii i cienki pasek; widać go od pierwszej chwili, gra zdejmuje go w pierwszej klatce */
+  @font-face { font-family: "LwNunito"; font-weight: 900; src: url(assets/fonts/nunito-latin-900-normal.woff2) format("woff2"); }
+  #lw { position: fixed; inset: 0; z-index: 10; background: #8FD6F6; overflow: hidden; transition: opacity .35s ease; }
+  #lw.koniec { opacity: 0; pointer-events: none; }
+  #lw .scena { position: absolute; top: 0; bottom: 0; left: 50%; width: min(100vw, 62vh); transform: translateX(-50%); overflow: hidden; }
+  @media (min-aspect-ratio: 3/5) and (max-aspect-ratio: 4/5) { #lw .scena { width: 100vw; } }
+  #lw .tlo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; animation: lwZoom 14s ease-in-out infinite alternate; }
+  #lw .logo { position: absolute; left: 5%; width: 90%; top: max(5%, calc(env(safe-area-inset-top, 0px) + 1.2vh)); transform-origin: 50% 60%; animation: lwPop .7s cubic-bezier(.3,1.6,.5,1) both, lwLot 3s ease-in-out .7s infinite; }
+  #lw .pasek { position: absolute; left: 50%; bottom: max(7.6%, calc(env(safe-area-inset-bottom, 0px) + 4.2vh)); width: 64%; height: 2.1vh; transform: translateX(-50%); box-sizing: border-box; border: .45vh solid #1C2766; border-radius: 2vh; background: rgba(28,39,102,.45); overflow: hidden; box-shadow: 0 .5vh 1.2vh rgba(20,24,70,.35); }
+  #lw .wypel { height: 100%; width: 0; border-radius: 2vh; background: linear-gradient(#9CF26A, #3DC72B); }
+  #lw .napis { position: absolute; left: 0; right: 0; bottom: max(2.9%, calc(env(safe-area-inset-bottom, 0px) + 0.6vh)); text-align: center; font: 900 2.6vh "LwNunito", "Arial Rounded MT Bold", "Arial Black", sans-serif; color: #fff; -webkit-text-stroke: .55vh #1C2766; paint-order: stroke fill; letter-spacing: .03em; }
+  @keyframes lwZoom { from { transform: scale(1); } to { transform: scale(1.05); } }
+  @keyframes lwPop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes lwLot { 50% { transform: translateY(-1.2%) rotate(-1deg); } }
+  @media (prefers-reduced-motion: reduce) { #lw * { animation: none !important; } }
+</style>
+</head>
+<body>
+<script>window.AHOY_WEB = true;</script>
+<canvas id="gra"></canvas>
+<div id="lw" role="img" aria-label="Ahoy Rush!">
+  <div class="scena"><img class="tlo" alt=""><img class="logo" alt=""><div class="pasek"><div class="wypel"></div></div><div class="napis"></div></div>
+</div>
+<script>
+/* ekran ładowania: obrazki wg sezonu (święta: czapki i śnieg), język jak w i18n.js, postęp najpierw spokojnie do 35%, dalej prawdziwe obrazki gry */
+(function () {
+  var el = document.getElementById("lw"), q = location.search + location.hash, d = new Date();
+  var sez = /sezon=(\w+)/.exec(q), swieta = sez ? sez[1] === "swieta" : d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
+  var suf = swieta ? "_swieta" : "";
+  el.querySelector(".tlo").src = "assets/lw_tlo" + suf + ".webp";
+  el.querySelector(".logo").src = "assets/lw_logo" + suf + ".webp";
+  var lang = "en";
+  try {
+    var m = /[?&#]lang=(en|pl|es)\b/.exec(q), s = m ? m[1] : localStorage.getItem("przystan_lang");
+    var tel = (navigator.languages && navigator.languages[0]) || navigator.language || "";
+    if (s === "pl" || s === "en" || s === "es") lang = s; else if (/^pl\b/i.test(tel)) lang = "pl"; else if (/^es\b/i.test(tel)) lang = "es";
+  } catch (e) {}
+  var napis = el.querySelector(".napis"), wyp = el.querySelector(".wypel"), slowo = lang === "pl" ? "Ładowanie" : lang === "es" ? "Cargando" : "Loading";
+  var cel = 0, pokaz = 0, start = Date.now();
+  var t = setInterval(function () {
+    cel = Math.max(cel, 0.35 * (1 - Math.exp(-(Date.now() - start) / 900)));
+    pokaz += (cel - pokaz) * 0.3; wyp.style.width = Math.max(4, pokaz * 100) + "%";
+    napis.textContent = slowo + "...".slice(0, 1 + (Math.floor((Date.now() - start) / 400) % 3));
+  }, 50);
+  window.Ladowanie = {
+    krok: function (gotowe, wszystkie) { cel = Math.max(cel, 0.35 + 0.65 * gotowe / wszystkie); },
+    koniec: function () {
+      window.Ladowanie = null; wyp.style.width = "100%";
+      setTimeout(function () { clearInterval(t); el.classList.add("koniec"); setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 400); }, 250);
+    }
+  };
+})();
+</script>
+<script src="assets/atlas.js"></script>
+<script src="assets/garaz.js"></script>
+<script src="assets/przeszkody.js"></script>
+<script src="assets/ludzie.js"></script>
+<script src="assets/ludzie_hd.js"></script>
+<script src="assets/szafa.js"></script>
+<script src="assets/szafa_obrot.js"></script>
+<script src="assets/dom_lodz.js"></script>
+<script src="assets/kajuta_pilka.js"></script>
+<script src="assets/dom_ludzie.js"></script>
+<script src="assets/dom_krzeslo.js"></script>
+<script src="assets/dom_czapka.js"></script>
+<script src="assets/dom_ryba.js"></script>
+<script src="keja.js"></script>
+<script src="assets/tlo.js"></script>
+<script src="i18n.js"></script>
+<script src="mapy.js"></script>
+<script src="logic.js"></script>
+<script src="podpowiedz.js"></script>
+<script src="slowa.js"></script>
+<script src="meta.js"></script>
+<script src="ui.js"></script>
+<script src="reklamy.js"></script>
+<script src="swiaty.js"></script>
+<script src="assets/mapa_statek.js"></script>
+<script src="mapa_rejsu.js"></script>
+<script src="ranking.js"></script>
+<script src="ekrany.js"></script>
+<script src="tlum.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
