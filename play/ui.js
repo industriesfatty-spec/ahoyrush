@@ -137,6 +137,13 @@
 
     /* ---------- tekst ---------- */
     /* wydajność (20.12): wynik zależy tylko od napisu, szerokości i kroju, więc liczymy go raz (było kilka measureText co klatkę) */
+    /* małe okno na komputerze (portale wymagają napisów od 11 px w oknie 800×450): napis rośnie do tej wielkości, najwyżej 1,6 raza,
+       a gdy ma podaną szerokość, nie wyjdzie poza nią. W dużym oknie i na telefonie UI.minPx = 0 i nic się nie zmienia. */
+    function atLeast(s) {
+      const minPx = window.UI.minPx; if (!minPx) return s;
+      const m = c().getTransform(), k = Math.hypot(m.c, m.d);
+      return k > 0 ? Math.max(s, Math.min(s * 1.6, Math.ceil(minPx / k * 2) / 2)) : s;
+    }
     function fit(t, maxW, size, weight) {
       const key = t + "|" + maxW + "|" + size + "|" + (weight || "");
       const hit = FITS.get(key);
@@ -151,6 +158,7 @@
     /* o: align, weight, max, stroke, sw, shadow (kolor cienia pod literami, jak wytłoczenie) */
     function text(t, x, y, size, color, o) {
       o = o || {};
+      size = atLeast(size);
       const g = c(), s = o.max ? fit(t, o.max, size, o.weight) : size;
       g.font = font(s, o.weight);
       g.textAlign = o.align || "center";
@@ -231,7 +239,7 @@
       GLYPH.clear(); TITLES.clear(); QUICK.clear(); SHADOWS.clear(); SHADOWS.px = 0;
     }
     function title(t, x, y, size, o) {
-      o = o || {};
+      o = o || {}; size = atLeast(size);
       const g = c();
       /* wydajność (21.12): napis już złożony trafia na ekran bez mierzenia liter (na planszy ok. 50 pomiarów na klatkę) */
       const quick = !o.wave && !ATLAS.over && typeof document !== "undefined";
@@ -290,15 +298,23 @@
       g.textAlign = "center";
       return s;
     }
-    function measure(t, size, weight) { const g = c(); g.font = font(size, weight); return g.measureText(t).width; }
+    function measure(t, size, weight) { const g = c(); g.font = font(atLeast(size), weight); return g.measureText(t).width; }
     function wrap(t, x, y, maxW, size, color, lineH, o) {
       o = o || {};
-      const g = c();
-      g.font = font(size, o.weight || 800);
-      const words = t.split(" "), lines = [];
-      let line = "";
-      for (const w of words) { const tr = line ? line + " " + w : w; if (g.measureText(tr).width > maxW && line) { lines.push(line); line = w; } else line = tr; }
-      if (line) lines.push(line);
+      const g = c(), words = t.split(" ");
+      const lam = (s) => {
+        g.font = font(s, o.weight || 800);
+        const out = []; let line = "";
+        for (const w of words) { const tr = line ? line + " " + w : w; if (g.measureText(tr).width > maxW && line) { out.push(line); line = w; } else line = tr; }
+        if (line) out.push(line);
+        return out;
+      };
+      const big = atLeast(size);
+      let lines = lam(big);
+      if (big > size) {                                          // powiększony opis: odstęp linii rośnie z nim, a całość zostaje na tym samym środku
+        const n0 = lam(size).length, lh = Math.max(lineH, big * 1.12);
+        y -= ((lines.length - 1) * lh - (n0 - 1) * lineH) / 2; lineH = lh; size = big;
+      }
       lines.forEach((l, i) => text(l, x, y + i * lineH, size, color, Object.assign({ weight: 800 }, o)));
       return lines.length;
     }
@@ -686,7 +702,7 @@
     I.scroll = (x, y, s) => { if (!ico("zadania", x, y, s * 1.95)) vec.scroll(x, y, s); };
     /* reklama: ikona 3D (klaps filmowy; czerwony ekranik z trójkątem za bardzo przypominał YouTube) zamiast płaskiej białej kostki; z kolorem (col) zostaje wektor */
     const videoVec = I.video;
-    I.video = (x, y, s, col) => { if (col || !ico("reklama", x, y + s * 0.04, s * 2.5)) videoVec(x, y, s, col); };
+    I.video = (x, y, s, col) => { if (window.AHOY && window.AHOY.bezReklam) { I.gift(x, y, s * 1.15); return; } if (col || !ico("reklama", x, y + s * 0.04, s * 2.5)) videoVec(x, y, s, col); };
     I.storm = (x, y, s, flash) => {
       if (!ico("burza", x, y + s * 0.22, s * 2.15)) { vec.storm(x, y, s, flash); return; }
       if (flash) { const g = c(); g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = 0.55; ico("burza", x, y + s * 0.22, s * 2.15); g.restore(); }

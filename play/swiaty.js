@@ -154,7 +154,7 @@
       c.globalAlpha = 1;
     }
     /* snop latarni morskiej: dwa stożki światła obracają się wokół lampy, spłaszczone jak cała plansza */
-    function beam(x, y) {
+    function beam(x, y, moc) {
       const c = ctx(), cv = bake("snop", 512, 160, (g, w, h) => {
         const img_ = g.createImageData(w, h);
         for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
@@ -166,7 +166,7 @@
       });
       c.save(); c.globalCompositeOperation = "lighter"; c.translate(x, y); c.scale(1, SE);
       const a = now() * 0.55;
-      c.globalAlpha = 0.55; c.rotate(a); c.drawImage(cv, 0, -170, 1050, 340); c.rotate(Math.PI); c.globalAlpha = 0.35; c.drawImage(cv, 0, -170, 1050, 340);
+      const m = moc === undefined ? 1 : moc; c.globalAlpha = 0.55 * m; c.rotate(a); c.drawImage(cv, 0, -170, 1050, 340); c.rotate(Math.PI); c.globalAlpha = 0.35 * m; c.drawImage(cv, 0, -170, 1050, 340);
       c.restore();
     }
     function lampOf(d) { const p = PROP[d.kind], im = img(d.kind); if (!p || !p.lamp || !im || !im.naturalWidth) return null; const h = d.S * im.naturalHeight / im.naturalWidth; return [d.x + p.lamp[0] * d.S * (d.flip ? -1 : 1), d.y + 6 - h * (1 - p.lamp[1]), p.lamp[2]]; }
@@ -183,14 +183,14 @@
       }
     }
     return {
-      paint, pennants,
+      paint, pennants, snop: beam,
       /* pod pomostami */
-      under(w) {
-        if (w.aurora) aurora(w.aurora);
+      under(w, kom) {                                  // kom: komputer ma zorzę i mgłę już w tle, więc ruch tylko delikatny
+        if (w.aurora) aurora(w.aurora * (kom ? 0.4 : 1));
         if (w.stars) stars();
         if (w.shoal) shoal();
         if (w.glints) glints(w.glints, w.gold ? 60 : 44);
-        if (w.fog) fog(110, 700, 8, 1, 14);
+        if (w.fog) fog(110, 700, 8, kom ? 0.45 : 1, 14);
       },
       /* nad łodziami i tłumem, pod paskiem gry */
       over(w, decor) {

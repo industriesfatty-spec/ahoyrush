@@ -13,6 +13,7 @@
     const W = 900, H = 1948;
     const view = () => env.view ? env.view() : { x0: 0, x1: W, y0: 0, y1: H };
     const tablet = () => !!(env.tablet && env.tablet());
+    const pc = () => !!(env.pc && env.pc());                    // komputer: szerokie okno, większe okienka i układ w dwóch kolumnach
     const midX = () => { const v = view(); return (v.x0 + v.x1) / 2; };
     const U = window.UI(() => env.ctx, () => env.now()), P = U.P, I = U.I;
     let stack = [], toasts = [], flies = [], hits = [], inFlight = 0, pillPop = -1, pressed = null, pressedAt = 0;
@@ -64,7 +65,30 @@
     /* bezpieczny obszar u góry (iPhone: wyspa/wycięcie, 20.12): ile jednostek gry zejść w dół; HT = przesunięcie i skala,
        w jakich rysuje się bieżący kawałek, żeby stuknięcia trafiały tam, gdzie widać przycisk */
     const safeTop = () => (env.safeTop ? env.safeTop() : 0);
-    let HT = { dx: 0, dy: 0, k: 1 };
+    let HT = { dx: 0, dy: 0, k: 1 }, pcOkno = false;
+    /* kawałek ekranu przestawiony i powiększony: punkt (sx, sy) układu telefonu ląduje w (x, y) z powiększeniem k; stuknięcia idą za nim */
+    function blok(sx, sy, x, y, k, fn) {
+      const g = c(), was = HT;
+      g.save(); g.translate(x - sx * k, y - sy * k); g.scale(k, k);
+      HT = { dx: was.dx + (x - sx * k) * was.k, dy: was.dy + (y - sy * k) * was.k, k: was.k * k };
+      try { fn(); } finally { HT = was; g.restore(); }
+    }
+    function blokStart(sx, sy, x, y, k) {
+      const g = c(), was = HT;
+      g.save(); g.translate(x - sx * k, y - sy * k); g.scale(k, k);
+      HT = { dx: was.dx + (x - sx * k) * was.k, dy: was.dy + (y - sy * k) * was.k, k: was.k * k };
+      return () => { HT = was; g.restore(); };
+    }
+    const PUSTO = () => {};
+    /* komputer: podstrona (garderoba, plakietka, kajuta) ma strzałkę i tytuł w lewym górnym rogu okna */
+    function naglowek(id, t, max, s) {
+      const kon = pc() ? blokStart(0, 0, view().x0 + 30, -10, PCK) : PUSTO;
+      roundButton(id, 96, 84, 44, P.sky, (x, y) => { const g = c(); g.save(); g.translate(x, y); g.scale(-1, 1); I.play(0, 0, 30, "#FFFFFF"); g.restore(); }, () => close(s));
+      U.title(t, 170, 86, 62, { align: "left", max: pc() ? 700 : max });
+      kon();
+    }
+    const naEkr = (x, y) => [HT.dx + x * HT.k, HT.dy + y * HT.k];
+    const PCK = 1.3;                                             // o tyle większe są na komputerze liczniki i ikony przy brzegach
     function hit(id, x, y, w, h, fn, drag) { if (fn) hits.push({ id, x: HT.dx + x * HT.k, y: HT.dy + y * HT.k, w: w * HT.k, h: h * HT.k, fn, drag }); }
     /* rysuje fn pod bezpiecznym obszarem: fit = cały ekran ściśnięty do reszty wysokości, bez fit = tylko zsunięty */
     function belowSafe(fn, fit) {
@@ -76,8 +100,34 @@
       try { fn(); } finally { HT = was; g.restore(); }
     }
     let dragging = null;                                             // suwak trzymany palcem: { id, drag, end }
+    /* mysz na komputerze: przycisk pod kursorem lekko rośnie i jaśnieje */
+    let mysz = null, podMysza = null, podOd = 0, zMyszy = null, zOd = 0;
+    function naMyszy(id) { const t = now(); return id === podMysza ? easeOut(clamp((t - podOd) / 0.12, 0, 1)) : id === zMyszy ? 1 - clamp((t - zOd) / 0.14, 0, 1) : 0; }
+    function szukajMyszy() {
+      let id = null;
+      if (mysz && top()) for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (mysz[0] >= h.x && mysz[0] <= h.x + h.w && mysz[1] >= h.y - 6 && mysz[1] <= h.y + h.h + 6) { id = h.id; break; } }
+      if (id !== podMysza) { zMyszy = podMysza; zOd = now(); podMysza = id; podOd = now(); }
+      return id;
+    }
     /* o: icon(x,y) – ikona po lewej, sub – druga linia, price – cena w monetach, size, shine, r */
     function button(id, x, y, w, h, tone, label, o) {
+      const hv = pc() && o && o.fn ? naMyszy(id) : 0;
+      if (hv > 0) {
+        const g = c(), k = 1 + hv * Math.min(0.04, 14 / w);
+        g.save(); g.translate(x + w / 2, y + h / 2); g.scale(k, k); g.translate(-x - w / 2, -y - h / 2);
+        buttonRys(id, x, y, w, h, tone.map((q, i) => (i < 2 ? jasniej(q, hv * 0.16) : q)), label, o); g.restore();
+      } else buttonRys(id, x, y, w, h, tone, label, o);
+      if (o && o.fn && hits.length && (tone === P.mint || id === "play" || id === "rejsPlay" || id === "dzOdrob") && id !== "cfYes" && id !== "claim2" && o.price === undefined && hits[hits.length - 1].id === id) hits[hits.length - 1].enter = true;
+    }
+    const JASNE = {};
+    function jasniej(hex, k) {
+      const q = Math.round(k * 32) / 32, key = hex + q;
+      if (JASNE[key]) return JASNE[key];
+      const m = /^#([0-9a-f]{6})$/i.exec(hex); if (!m) return hex;
+      const n = parseInt(m[1], 16), f = (v) => Math.round(v + (255 - v) * q);
+      return (JASNE[key] = "#" + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].map((v) => v.toString(16).padStart(2, "0")).join(""));
+    }
+    function buttonRys(id, x, y, w, h, tone, label, o) {
       o = o || {};
       const off = !o.fn, t = off ? P.grey : tone;
       const dy = U.chunky(x, y, w, h, t, isDown(id), { shine: off ? 0 : o.shine, shineDelay: o.shineDelay, r: o.r });
@@ -105,18 +155,24 @@
       g.save(); g.translate(x + w / 2, y + h / 2); g.scale(pulse, pulse); g.translate(-x - w / 2, -y - h / 2);
       const dy = U.chunky(x, y, w, h, t, isDown("free"), { shine: on ? 2.6 : 0 }), top = y + dy;
       if (on) {
-        I.coin(x + w / 2 - 44, top + 40, 22);
-        U.title(String(M.FREE_COINS.amount), x + w / 2 + 22, top + 38, 48, { sw: 10, depth: 4 });
-        I.play(x + w / 2 - 50, top + 80, 11, "#FFFFFF");
-        U.text(TX("reklama"), x + w / 2 + 8, top + 80, 22, "#FFFFFF", { stroke: t[2], sw: 6 });
+        const bez = window.AHOY && window.AHOY.bezReklam, my = bez ? h / 2 : 40;      // wersja bez reklam: sama moneta i liczba
+        I.coin(x + w / 2 - 44, top + my, 22);
+        U.title(String(M.FREE_COINS.amount), x + w / 2 + 22, top + my - 2, 48, { sw: 10, depth: 4 });
+        if (!bez) {
+          I.play(x + w / 2 - 50, top + 80, 11, "#FFFFFF");
+          U.text(TX("reklama"), x + w / 2 + 8, top + 80, 22, "#FFFFFF", { stroke: t[2], sw: 6 });
+        }
       } else U.title(TX("JUTRO"), x + w / 2, top + h / 2 - 4, 36, { sw: 8, depth: 3, max: w - 30 });
       g.restore();
       hit("free", x, y, w, h + 12, on ? fn : null);
     }
     function roundButton(id, x, y, r, tone, icon, fn, o) {
       o = o || {};
+      const hv = pc() && fn ? naMyszy(id) : 0, g = c();
+      if (hv > 0) { const k = 1 + hv * 0.08; g.save(); g.translate(x, y); g.scale(k, k); g.translate(-x, -y); tone = tone.map((q, i) => (i < 2 ? jasniej(q, hv * 0.16) : q)); }
       const dy = U.roundChunky(x, y, r, tone, isDown(id));
       icon(x, y + dy);
+      if (hv > 0) g.restore();
       if (o.dot) U.dot(x + r * 0.74, y - r * 0.7, o.dot, o.dotTone);
       if (o.label) U.text(o.label, x, y + r + 36, 26, "#FFFFFF", { stroke: P.outline, sw: 8 });
       hit(id, x - r - 8, y - r - 8, r * 2 + 16, r * 2 + 20, fn);
@@ -130,7 +186,7 @@
       dimNow = Math.max(dimNow, a); dimScreen = Math.max(dimScreen, a);
       const g = c(), gr = g.createLinearGradient(0, 0, 0, H);
       gr.addColorStop(0, "rgba(16,24,74," + 0.8 * a + ")"); gr.addColorStop(1, "rgba(16,24,74," + 0.9 * a + ")");
-      g.fillStyle = gr; g.fillRect(-500, -500, W + 1000, H + 1000);
+      g.fillStyle = gr; g.fillRect(-2500, -500, W + 5000, H + 1000);
     }
     /* licznik monet w prawym górnym rogu: pokazuje stan bez monet, które jeszcze lecą */
     const PILL = { x: 556, y: 48, w: 236, h: 68 };
@@ -138,10 +194,11 @@
       if (tablet()) PILL.x = view().x1 - PILL.w - 126;                // miejsce na plus i zębatkę (na iPadzie zachodziły na siebie)
       else PILL.x = 556;
       PILL.y = 48 + safeTop();
+      if (pc()) { PILL.x = view().x1 / PCK - PILL.w - 130; PILL.y = 40; }
       /* licznik stoi zawsze w tym samym miejscu ekranu: cofamy przesunięcie strony, na której go rysujemy */
       const ht = HT;
       if (ht.k !== 1 || ht.dy) { c().save(); c().scale(1 / ht.k, 1 / ht.k); c().translate(-ht.dx, -ht.dy); HT = { dx: 0, dy: 0, k: 1 }; }
-      try { pillBody(opts); } finally { if (ht.k !== 1 || ht.dy) { HT = ht; c().restore(); } }
+      try { if (pc()) blok(0, 0, 0, 0, PCK, () => pillBody(opts)); else pillBody(opts); } finally { if (ht.k !== 1 || ht.dy) { HT = ht; c().restore(); } }
     }
     function pillBody(opts) {
       const g = c(), k = pillPop >= 0 && now() - pillPop < 0.2 ? 1 + Math.sin(((now() - pillPop) / 0.2) * Math.PI) * 0.1 : 1;
@@ -160,7 +217,7 @@
         hit("pillShop", PILL.x, PILL.y - 8, PILL.w + 30, PILL.h + 16, opts.shop);
       }
     }
-    coinsPill.at = () => [PILL.x + 34, PILL.y + PILL.h / 2];
+    coinsPill.at = () => pc() ? [(PILL.x + 34) * PCK, (PILL.y + PILL.h / 2) * PCK] : [PILL.x + 34, PILL.y + PILL.h / 2];
 
     /* ---------- PERŁY (prototyp ?perly, 21.12) ----------
        Licznik pereł obok monet z plusem do pakietów; pakiety za złotówki (na niby); zakładka „Perłowe” w sklepiku. */
@@ -237,16 +294,26 @@
     }
 
     /* okienko: tło, karta z wstęgą, wejście sprężyną; zwraca funkcję kończącą (przywraca transformację) */
+    /* komputer: okienko (y, h, szerokość w) powiększone do okna i na jego środku; cofa to draw po narysowaniu całego ekranu */
+    function pcPowieksz(y, h, w, max) {
+      if (pcOkno) return;
+      const g = c(), v = view(), kk = clamp(Math.min((H - 130) / (h + 100), ((v.x1 - v.x0) * 0.94) / w), 0.5, max), cy = y + h / 2 - 32;
+      pcOkno = true; g.save();
+      HT = { dx: 450 - 450 * kk, dy: H / 2 - cy * kk, k: kk };
+      g.translate(HT.dx, HT.dy); g.scale(kk, kk);
+    }
     function popup(s, y, h, title, tone, o) {
       o = o || {};
       const g = c(), k = clamp(since(s) / 0.32, 0, 1);
       backdrop(clamp(since(s) / 0.22, 0, 1) * (o.dim || 1));
       if (o.coins !== false) coinsPill();
       const sc = 0.86 + 0.14 * back(k);
+      const pw = (pc() && o.w) || 780;
+      if (pc()) pcPowieksz(y, h, pw, o.w ? 1.6 : 1.42);
       g.save();
       g.globalAlpha = clamp(k * 2.5, 0, 1);
       g.translate(450, y + h / 2); g.scale(sc, sc); g.translate(-450, -(y + h / 2));
-      U.panel(60, y, 780, h, { r: 46, frame: o.frame || tone });
+      U.panel(450 - pw / 2, y, pw, h, { r: 46, frame: o.frame || tone });
       U.ribbon(450, y - 64, o.rw || 560, title, tone, o.size || 50);
       return () => { g.restore(); };
     }
@@ -450,7 +517,7 @@
     function pageBg(alpha) {
       const g = c(), gr = g.createLinearGradient(0, 0, 0, H);
       gr.addColorStop(0, "rgba(92,200,255," + alpha + ")"); gr.addColorStop(0.6, "rgba(52,158,240," + alpha + ")"); gr.addColorStop(1, "rgba(36,118,214," + alpha + ")");
-      g.fillStyle = gr; g.fillRect(-500, -500, W + 1000, H + 1000);
+      g.fillStyle = gr; g.fillRect(-2500, -500, W + 5000, H + 1000);
       dimScreen = Math.max(dimScreen, alpha);              // pełne tło strony zasłania to, co pod nią (draw może to zamrozić)
       dimNow = Math.max(dimNow, alpha);                    // i planszę gry (21.12, Redmi: pod kajutą i szafą plansza poziomu rysowała się co klatkę, 20 FPS)
       /* delikatne fale w tle */
@@ -468,8 +535,14 @@
     function navBar() {
       const g = c(), y = 1770, pos = tabPos(), v = view();
       const nx0 = Math.min(-20, v.x0 - 20), nx1 = Math.max(W + 20, v.x1 + 20);
+      if (pc()) {                                                // komputer: pływający dok na środku zamiast paska przez całe okno
+        g.fillStyle = "rgba(16,28,84,0.28)"; U.rr(-40, y + 14, 980, 152, 62); g.fill();
+        g.fillStyle = P.outline; U.rr(-48, y - 8, 996, 162, 66); g.fill();
+        g.fillStyle = U.vgrad(y, y + 146, "#4BA4FA", "#1F5FC4"); U.rr(-40, y, 980, 146, 58); g.fill();
+        g.fillStyle = "rgba(255,255,255,0.28)"; U.rr(10, y + 8, 880, 10, 5); g.fill();
+      } else {
       g.fillStyle = P.outline; U.rr(nx0, y - 8, nx1 - nx0, 240, 56); g.fill();
-      g.fillStyle = U.vgrad(y, y + 200, "#3A93F0", "#1F5FC4"); U.rr(nx0, y, nx1 - nx0, 220, 52); g.fill();
+      g.fillStyle = U.vgrad(y, y + 200, "#3A93F0", "#1F5FC4"); U.rr(nx0, y, nx1 - nx0, 220, 52); g.fill(); }
       /* podświetlenie aktywnej zakładki jeździ za palcem */
       const ax = 150 + pos * 300;
       U.chunky(ax - 120, y - 44, 240, 156, P.butter, false, { r: 44, lip: 10 });
@@ -479,8 +552,8 @@
         if (n.id === "shop") { if (act) I.bag(x, cy - 4, 40); else { g.save(); g.globalAlpha = 0.75; I.bag(x, cy - 4, 36); g.restore(); } }
         else if (n.id === "port") { I.anchor(x, cy - 4, act ? 40 : 34, ic); }
         else { I.wheel(x, cy - 4, act ? 40 : 34, ic); }
-        if (act) U.text(n.label, x, y + 84, 28, "#FFFFFF", { stroke: P.outline, sw: 8 });
-        else U.text(n.label, x, y + 124, 24, "rgba(255,255,255,0.8)", { weight: 900 });
+        if (act) U.text(n.label, x, y + 84, pc() ? 38 : 28, "#FFFFFF", { stroke: P.outline, sw: 8 });
+        else U.text(n.label, x, y + (pc() ? 116 : 124), pc() ? 38 : 24, pc() ? "#FFFFFF" : "rgba(255,255,255,0.8)", { weight: 900 });
         if (n.id === "profile" && M.badgesPending()) U.dot(x + 44, cy - 44, M.badgesPending());
         if (!sliding()) hit("nav" + i, x - 150, y - 30, 300, 200, () => setTab(i));
       });
@@ -493,17 +566,18 @@
       const gr = g.createLinearGradient(0, 0, 0, H);
       gr.addColorStop(0, "rgba(38,46,96," + 0.45 * k + ")"); gr.addColorStop(0.22, "rgba(38,46,96," + 0.08 * k + ")");
       gr.addColorStop(0.6, "rgba(38,46,96," + 0.12 * k + ")"); gr.addColorStop(1, "rgba(38,46,96," + 0.55 * k + ")");
-      g.fillStyle = gr; g.fillRect(-500, -500, W + 1000, H + 1000);
+      g.fillStyle = gr; g.fillRect(-2500, -500, W + 5000, H + 1000);
       /* strony sklepu i profilu wjeżdżają z boku razem ze swoim pełnym tłem (plansza widoczna tylko pod portem) */
-      const rest = !sliding();
+      const rest = !sliding(), vv = view(), SW = pc() ? vv.x1 - vv.x0 : W;
       for (let i = 0; i < 3; i++) {
-        const off = (i - pos) * W;
-        if (Math.abs(off) >= W) continue;
+        const off = (i - pos) * SW;
+        if (Math.abs(off) >= SW) continue;
         g.save(); g.translate(off, 0);
         if (i !== 1) {
-          const x0 = i === 0 || rest ? -500 : 0, x1 = i === 2 || rest ? W + 500 : W;
-          g.save(); g.beginPath(); g.rect(x0, -500, x1 - x0, H + 1000); g.clip(); pageBg(1); g.restore();
-        }
+          const x0 = i === 0 || rest ? -2500 : 0, x1 = i === 2 || rest ? W + 2500 : W;
+          if (pc()) { g.save(); g.beginPath(); g.rect(vv.x0, -500, SW, H + 1000); g.clip(); pageBg(1); g.restore(); } else {
+          g.save(); g.beginPath(); g.rect(x0, -500, x1 - x0, H + 1000); g.clip(); pageBg(1); g.restore(); }
+        } else if (pc()) { g.beginPath(); g.rect(vv.x0, -500, SW, H + 1000); g.clip(); }
         const before = hits.length;
         if (i === 0) belowSafe(shopPage, true);
         else if (i === 1) portPage(s, k);
@@ -528,7 +602,22 @@
       menuScene = null;
       const v0 = view();
       let scene = null;
-      if (tablet()) {
+      if (env.pc && env.pc()) {
+        /* komputer: port i łódź w normalnej wielkości na środku, a na boki dalej keja i domki (odbite kawałki bez latarni) */
+        const im = pic("dom_tlo"), sc = 1.2, cropY = 188;
+        if (im) {
+          scene = { sc, cropX: 0, cropY, vx: 450 - 450 * sc, vy: 0 }; menuScene = scene;
+          g.save(); g.translate(scene.vx, scene.vy); g.scale(sc, sc); g.translate(0, -cropY);
+          const kaf = (sx, w, x, odbij) => { g.save(); if (odbij) { g.translate(x + w, 0); g.scale(-1, 1); } else g.translate(x, 0); g.drawImage(im, sx, 0, w, 1948, -0.6, 0, w + 1.2, 1948); g.restore(); };
+          const xl = 450 + (v0.x0 - 450) / sc, xr = 450 + (v0.x1 - 450) / sc;
+          const kafle = [];
+          for (let x = 0, k = 1; x > xl; k++) { x -= 470; kafle.push({ sx: 0, w: 470, x, odbij: k % 2 === 1 }); }
+          for (let x = 900, k = 1; x < xr; k++) { kafle.push({ sx: 665, w: 235, x, odbij: k % 2 === 1 }); x += 235; }
+          for (const q of kafle) kaf(q.sx, q.w, q.x, q.odbij);
+          kaf(0, 900, 0, false);
+          scene.boki = { xl, xr, kafle };               // marynarze chodzą po całej kei, nie tylko po środku (Rafał 31.12)
+        } else cover("dom_tlo", v0.x0, 0, v0.x1 - v0.x0, H, 0.5, 0.5, ["#8FD8FF", "#36BCE0"]);
+      } else if (tablet()) {
         /* tło portu na całą szerokość iPada; kadr trzyma latarnię, keję i wodę pod łodzią */
         const im = pic("dom_tlo"), vw = v0.x1 - v0.x0, vh = v0.y1 - v0.y0;
         cover("dom_tlo", v0.x0, v0.y0, vw, vh, 0.5, 0.58, ["#8FD8FF", "#36BCE0"]);
@@ -540,9 +629,9 @@
         }
       } else {
         cover("dom_tlo", 0, 0, W, H, 0.5, 0.5, ["#8FD8FF", "#36BCE0"]);
-        /* pełny ekran (20.12): na wyższym telefonie nad kadrem zostaje pas; wypełnia go przedłużony górny skraj nieba */
+        /* pełny ekran (20.12): na wyższym telefonie nad kadrem zostaje pas; wypełnia go lustrzane odbicie nieba (rozciągnięty skraj robił smugi z chmury) */
         const im0 = pic("dom_tlo");
-        if (im0) g.drawImage(im0, 0, 0, im0.naturalWidth, 2, 0, -300, W, 301);
+        if (im0) { const ks = W / im0.naturalWidth; g.save(); g.beginPath(); g.rect(0, -300, W, 301); g.clip(); g.scale(1, -1); g.drawImage(im0, 0, 0, im0.naturalWidth, 301 / ks, 0, -1, W, 301); g.restore(); }
       }
       /* woda żyje: fale płyną od horyzontu ku graczowi (bliżej = szybciej, szerzej, wyraźniej), do tego błyski i migotanie */
       const persp = (u) => u * u;                                      // 0 = horyzont, 1 = dół ekranu
@@ -583,15 +672,14 @@
       }
       g.restore();
       if (env.season === "swieta") lighthouseHat(t);
-      keja.draw(t);                                    // marynarze na kei (za łodzią)
+      keja.draw(t, scene && scene.boki);                                    // marynarze na kei (za łodzią)
       homeBoat(t);
       if (scene) g.restore();
       if (env.season === "swieta") homeSnow(t);
       /* przyciemnienie u góry pod pasek gracza i u dołu pod przycisk */
-      const gr = g.createLinearGradient(0, 0, 0, 260);
+      const v = view(), gr = g.createLinearGradient(0, 0, 0, 260);
       gr.addColorStop(0, "rgba(30,60,120,0.32)"); gr.addColorStop(1, "rgba(30,60,120,0)");
-      const v = view();
-      g.fillStyle = gr; g.fillRect(v.x0, 0, v.x1 - v.x0, 260);
+      g.fillStyle = gr; g.fillRect(v.x0, -300, v.x1 - v.x0, 560);      // powyżej zera cień jest stały, więc nie robi progu na wysokim telefonie
     }
     /* animacje łodzi: odpływ po „POZIOM” (przysiad rufy, piana, łódź maleje ku horyzontowi, potem poziom)
        i stuknięcie (podskok, chlapnięcie kropel, kręgi na wodzie, klakson) */
@@ -635,7 +723,7 @@
       const far = [new Path2D(), new Path2D()];
       for (const f of FLAKES) {
         const y = (f.y + t * f.v) % 2000 - 30, v = view(), span = v.x1 - v.x0 + 40;
-        const drift = f.x + Math.sin(t * 0.9 + f.ph) * f.sw + t * 6 * (f.d + 1);
+        const drift = f.x * Math.max(1, span / 940) + Math.sin(t * 0.9 + f.ph) * f.sw + t * 6 * (f.d + 1);   // iPad: płatki leżały tylko na lewych 900 jednostkach
         const x = (v.x0 > -1 && v.x1 < W + 1) ? drift % 940 - 20 : v.x0 - 20 + ((drift % span) + span) % span;   // iPad: śnieg na całą szerokość
         if (f.d === 2) {                                // bliskie płatki: miękka krawędź
           g.globalAlpha = f.a;
@@ -774,7 +862,7 @@
       const ua = departAt >= 0 ? 1 - clamp((now() - departAt) / 0.28, 0, 1) : 1;
       g.save(); g.globalAlpha = ua;
       if (ua <= 0) { g.restore(); return; }        // interfejs już zniknął: nie rysujemy go (ikony same ustawiają przezroczystość)
-      belowSafe(() => portTop(g));
+      if (pc()) { blok(0, 0, 0, 0, PCK, () => portTop(g)); blok(0, 0, 0, 0, PCK * 1.35, () => portBoki(g)); } else belowSafe(() => { portTop(g); portBoki(g); });
       portBottom(s, k, g);
       g.restore();
     }
@@ -782,17 +870,22 @@
     function portTop(g) {
       const st = M.state;
       /* kapitan: awatar, ranga i pasek doświadczenia (stuknięcie = profil) */
-      const vx0 = view().x0, vx1 = view().x1, ax = tablet() ? vx0 + 104 : 104;
+      const vx0 = view().x0 / HT.k, vx1 = view().x1 / HT.k, ax = pc() ? vx0 + 122 : tablet() ? vx0 + 104 : 104;
+      if (pc()) U.tile(vx0 + 28, 14, 508, 158, { r: 60 });
       avatar(ax, 92, 62);
-      U.text(M.rankName(st.rank), ax + 82, 64, 30, "#FFFFFF", { align: "left", stroke: P.ink, sw: 8, max: 330 });
-      U.bar(ax + 82, 92, 300, 26, st.xp / M.xpNeeded(st.rank), P.mint, { track: "rgba(255,255,255,0.55)" });
-      U.text(st.xp + " / " + M.xpNeeded(st.rank), ax + 232, 106, 18, P.ink, { weight: 900 });
+      if (pc()) U.text(M.rankName(st.rank), ax + 84, 64, 34, P.ink, { align: "left", weight: 900, max: 310 }); else U.text(M.rankName(st.rank), ax + 82, 64, 30, "#FFFFFF", { align: "left", stroke: P.ink, sw: 8, max: 330 });
+      U.bar(ax + 82, 92, 300, 26, st.xp / M.xpNeeded(st.rank), P.mint, pc() ? {} : { track: "rgba(255,255,255,0.55)" });
+      U.text(st.xp + " / " + M.xpNeeded(st.rank), ax + 232, 106, pc() ? 23 : 18, P.ink, { weight: 900 });
       hit("profile", ax - 74, 20, 480, 150, () => setTab(2));
       coinsPill({ shop: () => setTab(0), pearlBelow: true });
       roundButton("settings", tablet() ? vx1 - 48 : 852, 82, 32, P.sky, (x, y) => I.gear(x, y, 22, "#FFFFFF", P.sky[1]), () => open("settings"));
-      /* funkcje po bokach: lewa – nagroda dnia i zadania, prawa – wyzwanie i event */
-      const SR = 48, Y1 = 300, Y2 = 446;
-      const LX = tablet() ? view().x0 + 96 : 96, RX = tablet() ? view().x1 - 96 : 804;
+    }
+    /* funkcje po bokach: lewa – nagroda dnia i zadania, prawa – wyzwanie i event (na komputerze większe, żeby dały się czytać w małym oknie) */
+    function portBoki(g) {
+      if (A.demo) return;                       // demo: tylko układanka, sklep i szafa; reszta jest w pełnej grze
+      const vx0 = view().x0 / HT.k, vx1 = view().x1 / HT.k;
+      const SR = 48, Y1 = pc() ? 226 : 300, Y2 = Y1 + 146;
+      const LX = tablet() ? vx0 + (pc() ? 106 : 96) : 96, RX = tablet() ? vx1 - (pc() ? 106 : 96) : 804;
       const d = M.daily(), fd = M.feature("daily");
       if (!fd.unlocked) lockedSide("daily", LX, Y1, SR, (x, y) => I.gift(x, y + 6, 34, P.pink), fd.at, TX("Nagroda dnia"));
       else {
@@ -848,12 +941,13 @@
     /* dolna część ekranu głównego: passa, GRAJ i naklejka ×2 (nie przesuwa się) */
     function portBottom(s, k, g) {
       /* passa nad przyciskiem */
-      if (M.passa > 0) passaChip(450, 1452, M.passa);
+      if (M.passa > 0) { if (env.pc && env.pc()) blok(450, 1452, 450, 1436, 1.45, () => passaChip(450, 1452, M.passa)); else passaChip(450, 1452, M.passa); }
       /* GRAJ */
       const n = A.levelNow(), fin = A.isFinale(n), hard = A.isHard(n), pulse = 1 + Math.sin(now() * 3.6) * 0.02, kk = back(k) * pulse;
-      const pc = midX();
+      const pc = midX(), duze = !!(env.pc && env.pc()), nkX = duze ? 214 : 256, nkY = duze ? 1514 : 1524, nkK = duze ? 1.35 : 1;      // naklejka TRUDNY na rogu przycisku
       g.save(); g.translate(pc, 1590); g.scale(kk, kk); g.translate(-pc, -1590);
-      button("play", A.perly ? pc - 330 : pc - 300, 1510, A.perly ? 520 : 600, 150, fin ? P.lilac : hard ? P.peach : P.mint, TX("POZIOM") + " " + n, { size: 64, fn: departHome, shine: 3.2, r: 54 });
+      button("play", A.perly ? pc - 330 : pc - 300, 1510, A.perly ? 520 : 600, 150, fin ? P.lilac : hard ? P.peach : P.mint, A.demo && A.demo.koniec() ? TX("CO DALEJ?") : TX("POZIOM") + " " + n + (A.demo ? " / " + A.demo.n : ""),
+        { size: 64, fn: A.demo && A.demo.koniec() ? () => open("demo") : departHome, shine: 3.2, r: 54 });
       /* prototyp (?perly, 21.12): tryby gry, okrągły przycisk obok GRAJ */
       if (A.perly) {
         g.save(); g.translate(pc, 1590); g.scale(1 / kk, 1 / kk); g.translate(-pc, -1590);
@@ -862,13 +956,13 @@
         g.restore();
       }
       if (fin) {
-        g.save(); g.translate(256, 1524); g.rotate(-0.12 + Math.sin(now() * 3) * 0.03);
+        g.save(); g.translate(nkX, nkY); g.rotate(-0.12 + Math.sin(now() * 3) * 0.03); g.scale(nkK, nkK);
         U.pill(-104, -30, 208, 60, P.lilac[1], true);
         I.trophy(-68, -2, 22);
         U.text(TX("FINAŁ"), 16, 1, 28, "#FFFFFF", { stroke: P.outline, sw: 7, drop: false, max: 130 });
         g.restore();
       } else if (hard) {
-        g.save(); g.translate(256, 1524); g.rotate(-0.12);
+        g.save(); g.translate(nkX, nkY); g.rotate(-0.12); g.scale(nkK, nkK);
         U.pill(-104, -30, 208, 60, P.peach[1], true);
         I.flame(-70, -2, 18, true);
         U.text(TX("TRUDNY"), 14, 1, 28, "#FFFFFF", { stroke: P.outline, sw: 7, drop: false, max: 140 });
@@ -906,9 +1000,10 @@
       hit("event", x - w / 2 - 8, y - h / 2 - 20, w + 16, h + 44, () => open("event"));
     }
     function sideLabel(x, y, t, hot) {
-      const w = Math.max(120, U.measure(t, 22) + 30);
-      U.pill(x - w / 2, y - 20, w, 40, hot ? P.butter[1] : "rgba(255,255,255,0.95)");
-      U.text(t, x, y + 1, 22, hot ? "#FFFFFF" : P.ink, { stroke: hot ? P.butter[2] : null, sw: 5, drop: false });
+      const f = pc() ? 26 : 22, w = Math.max(120, U.measure(t, f) + 30), h = pc() ? 44 : 40;
+      if (pc()) { const a = view().x0 / HT.k + 10 + w / 2, b = view().x1 / HT.k - 10 - w / 2; x = clamp(x, a, b); }      // długi napis nie wychodzi poza okno
+      U.pill(x - w / 2, y - 20, w, h, hot ? P.butter[1] : "rgba(255,255,255,0.95)");
+      U.text(t, x, y + h / 2 - 19, f, hot ? "#FFFFFF" : P.ink, { stroke: hot ? P.butter[2] : null, sw: 5, drop: false });
     }
     /* licznik w godzinach i minutach (koło co 12 h); poniżej godziny: minuty i sekundy */
     function hmLeft(ms) {
@@ -932,9 +1027,24 @@
     /* --- zakładka Sklep --- */
     let shopSeg = "items";
     const shopDeals = { tab: "okazje" };
+    function pcTytul(t) { const v = view(); U.title(t, v.x0 + 80, 98, 84, { align: "left", sw: 18, depth: 8 }); }
+    /* treść strony na komputerze: szerokość i wysokość w układzie telefonu -> powiększenie i środek między tytułem a dokiem */
+    function pcStrona(w, h, top, fn) {
+      const v = view(), k = clamp(Math.min(1500 / h, ((v.x1 - v.x0) * 0.92) / w), 0.7, 1.7);
+      blok(450, top, 450, 190 + (1500 - h * k) / 2, k, fn);
+    }
     function shopPage() {
       coinsPill();
+      if (pc()) {
+        pcTytul(TX("Sklep"));
+        const n = shopSeg === "szafa" ? (shopDeals.tab === "okazje" ? [Math.max(1, M.deals().length) * 740, 620] : [1212, 240 + Math.ceil(M.lookItems(shopDeals.tab).filter((it) => it.price > 0).length / 5) * 448]) : [1480, 132 + 570];
+        pcStrona(n[0], n[1], 156, shopTresc);
+        return;
+      }
       U.text(TX("Sklep"), 70, 84, 60, "#FFFFFF", { align: "left", stroke: P.outline, sw: 12 });
+      shopTresc();
+    }
+    function shopTresc() {
       {
         /* przełącznik (Rafał 21.12): Przedmioty (dopalacze, darmowe monety) | Szafa (sklepik) | Perły (pakiety; dopiero po premierze, dziś tylko ?perly) */
         const SEG = [{ id: "items", label: TX("Przedmioty"), tone: P.mint, icon: (x, y) => I.bolt(x, y, 24) },
@@ -980,6 +1090,7 @@
       const g = c();
       Object.keys(M.ITEMS).forEach((id, i) => {
         const it = M.ITEMS[id], y = y0 + i * 300, unl = M.isUnlocked(id), tone = id === "tow" ? P.butter : P.sky;
+        const kafel = () => {
         U.tile(90, y, 720, 270, { r: 40 });
         /* przed odblokowaniem dopalacz jest tajemnicą (20.12, Rafał): szary krąg ze znakiem zapytania, bez nazwy i opisu */
         g.fillStyle = U.vgrad(y + 30, y + 240, unl ? tone[0] : P.grey[0], "#FFFFFF"); g.beginPath(); g.arc(200, y + 125, 88, 0, 7); g.fill();
@@ -994,8 +1105,11 @@
           fn: M.coins >= it.price ? () => { const go = () => { M.buy(id); env.sfx.reward(); toast(TX("Kupione!"), it.name + " ×1", "bag"); };
             open("confirm", { name: it.name + " ×1", price: it.price, cur: "coin", item: id, fn: go }); } : null });
         else { U.pill(470, y + 182, 310, 62, P.grey[0]); I.lock(512, y + 210, 22, P.ink3); U.text(FX.fromLevel(it.unlock), 650, y + 214, 26, P.ink3); }
+        };
+        if (page && pc()) blok(450, y, 450 + (i % 2 ? 380 : -380), y0 + Math.floor(i / 2) * 300, 1, kafel); else kafel();      // komputer: dwie kolumny
       });
-      const fy = y0 + Object.keys(M.ITEMS).length * 300, left = M.freeCoinsLeft();
+      const nIt = Object.keys(M.ITEMS).length, fy = y0 + nIt * 300, left = M.freeCoinsLeft();
+      const darmowe = () => {
       U.tile(90, fy, 720, 230, { r: 40, tone: P.butter });
       /* wariant A z płótna (19.12): stos monet, tytuł w dwóch wierszach, monetki zamiast licznika, zwarty przycisk „40 / reklama” */
       U.glow(196, fy + 115, 105, "rgba(255,226,140,0.8)");
@@ -1008,21 +1122,35 @@
         I.coin(334 + i * 38, fy + 164, 15);
         g.restore();
       }
-      freeButton(570, fy + 56, 210, 112, left, () => ad(() => { const n = M.claimFreeCoins(); if (n) fly(675, fy + 110, n); }));
+      const skad = naEkr(675, fy + 110);
+      freeButton(570, fy + 56, 210, 112, left, () => ad(() => { const n = M.claimFreeCoins(); if (n) fly(skad[0], skad[1], n); }));
+      };
+      if (page && pc()) blok(450, fy, 450 + (nIt % 2 ? 380 : 0), y0 + Math.floor(nIt / 2) * 300 + 20, 1, darmowe); else darmowe();
     }
 
     /* --- zakładka Profil: awatar, ranga, statystyki, odznaki --- */
     function profilePage() {
       const g = c(), st = M.state, S = st.stats;
       coinsPill({ noPearl: true });
+      if (pc()) {
+        pcTytul(TX("Profil"));
+        const v = view(), k = clamp(Math.min(1500 / 916, ((v.x1 - v.x0) * 0.92) / 1640), 0.6, 1.62), y = 190 + (1500 - 916 * k) / 2;
+        blok(450, 144, 450 - 410 * k, y, k, profilLewa);
+        blok(450, 1036 + 58, 450 + 410 * k, y + 6 * k, k, profilPrawa);
+        return;
+      }
       U.text(TX("Profil"), 70, 84, 60, "#FFFFFF", { align: "left", stroke: P.outline, sw: 12 });
-      roundButton("settings", 470, 84, 40, P.sky, (x, y) => I.gear(x, y, 26, "#FFFFFF", P.sky[1]), () => open("settings"));
+      profilLewa(); profilPrawa();
+    }
+    function profilLewa() {
+      const g = c(), st = M.state, S = st.stats;
+      if (!pc()) roundButton("settings", 470, 84, 40, P.sky, (x, y) => I.gear(x, y, 26, "#FFFFFF", P.sky[1]), () => open("settings"));
       /* plakietka (21.12): stuknięcie otwiera edycję; pod nią karta rangi z garderobą i plakietką */
       drawPlate(80, 160, 740);                          // z ramką wychodzi na szerokość karty niżej (60–840)
       hit("plate", 50, 150, 800, 210, () => open("plate"));
       hit("plateSailor", 96, 170, 160, 162, () => open("cabin"));    // marynarz w kółku: do kajuty
       if (env.warmImage) {                               // kajuta jest stąd o jedno stuknięcie: jej obrazki rozgrzewamy w tle (21.12)
-        env.warmImage(pic("kajuta_tlo")); env.warmImage(pic("kajuta_pilka"));
+        env.warmImage(pic(pc() ? "pc_kajuta" : "kajuta_tlo")); env.warmImage(pic("kajuta_pilka"));
         const wl = wLook({}); if (env.obrotReady) env.obrotReady(wl.color, wl);
       }
       const DY = 58;                                     // o tyle reszta profilu zjechała w dół pod plakietkę
@@ -1058,17 +1186,19 @@
         U.title(fmt(v), x + 93, y + 100, 42, { max: 166, sw: 9, depth: 3 });
         U.text(label, x + 93, bandY + 26, 22, "#FFFFFF", { weight: 900, stroke: P.outline, sw: 6, max: 168 });
       });
-      /* odznaki */
-      /* w profilu cztery odznaki: najpierw do odebrania, potem najbliższe następnego stopnia; cała lista na osobnym ekranie */
+    }
+    function profilPrawa() {
+      const DY = 58, wiecej = pc() ? 8 : 4, dol = pc() ? 282 : 0;
+      /* w profilu cztery odznaki (na komputerze osiem): najpierw do odebrania, potem najbliższe następnego stopnia; cała lista na osobnym ekranie */
       const bl = M.badges(), pend = M.badgesPending();
       seasonCard(60, 1036 + DY, 780, 170);
       U.text(TX("Odznaki"), 74, 1250 + DY, 36, "#FFFFFF", { align: "left", stroke: P.outline, sw: 9 });
       U.text(bl.reduce((n, b) => n + b.tier, 0) + " / " + bl.reduce((n, b) => n + b.max, 0), 826, 1250 + DY, 28, "#FFFFFF", { align: "right", stroke: P.outline, sw: 7 });
       const done = (b) => (b.tier >= b.max ? 1 : 0);
-      bl.slice().sort((a, b) => (b.ready - a.ready) || (done(a) - done(b)) || (b.frac - a.frac)).slice(0, 4)
-        .forEach((b, i) => badgeTile(b, 60 + i * 198, 1282 + DY, 186, 270));
-      button("allBadges", 60, 1626, 780, 84, P.sky, TX("WSZYSTKIE ODZNAKI"), { size: 38, fn: () => open("badges") });
-      if (pend) U.dot(822, 1628, pend);
+      bl.slice().sort((a, b) => (b.ready - a.ready) || (done(a) - done(b)) || (b.frac - a.frac)).slice(0, wiecej)
+        .forEach((b, i) => badgeTile(b, 60 + (i % 4) * 198, 1282 + DY + Math.floor(i / 4) * 282, 186, 270));
+      button("allBadges", 60, 1626 + dol, 780, 84, P.sky, TX("WSZYSTKIE ODZNAKI"), { size: 38, fn: () => open("badges") });
+      if (pend) U.dot(822, 1628 + dol, pend);
     }
     /* sezon (od 20.12): gwiazdki zdobyte w sezonie prowadzą do nagród; ranking sezonu dojdzie później */
     function seasonCard(x, y, w, h) {
@@ -1165,13 +1295,15 @@
       const sy = cy + R + 18, st = Math.min(26, (w - 40) / 4.6);
       for (let i = 0; i < b.max; i++) I.star(cx + (i - (b.max - 1) / 2) * st, sy, st * 0.44, i < tier ? P.butter[1] : "#E3E6EF", i < tier ? P.butter[2] : null);
       const by = y + h - 66, ny = o.about ? sy + 37 : (sy + 12 + by) / 2;      // 21.12 (Rafał: „za dużo miejsca między paskiem a napisem”): większy medal i napisy wypełniają kafel, pasek tuż pod opisem
-      U.title(b.name, cx, ny, o.about ? 27 : 24, { max: w - 22, sw: 6, depth: 2 });
-      if (o.about) U.text(b.about, cx, ny + 33, 21, P.ink2, { weight: 800, max: w - 18 });
+      const mal = window.UI.minPx ? 5 : 0;                        // małe okno: napisy są większe, więc rozsuwamy je w dół
+      U.title(b.name, cx, ny + mal, o.about ? 27 : 24, { max: w - 22, sw: 6, depth: 2 });
+      if (o.about) U.text(b.about, cx, ny + 33 + mal * 1.4, 21, P.ink2, { weight: 800, max: w - 18 });
+      const skadB = naEkr(cx, cy);
       if (b.ready) {
         button("bd" + b.id, x + 14, by, w - 28, 54, P.butter, "+" + b.reward, { size: 26, icon: (ix, iy) => I.coin(ix, iy, 15), iconW: 34, fn: () => {
           const r = M.claimBadge(b.id);
           if (!r) return;
-          fly(cx, cy, r.coins);
+          fly(skadB[0], skadB[1], r.coins);
           env.sfx.reward();
           toast(FX.badge(b.name), TIER_NAME[r.tier] + "  •  " + FX.coins(r.coins), "medal");
         } });
@@ -1191,7 +1323,10 @@
       /* skaczący marynarze w kolorach poziomu za wstęgą */
       /* bez zadań (przed ich odblokowaniem) okienko jest niższe o listę zadań */
       /* wersja A (20.12): gwiazdki, trzy kafle nagród, skrzynia kapitana, ranga, zadania (od ich odblokowania) */
-      const cut = M.feature("quests").unlocked ? 0 : 160, y = 540 + cut / 2, h = 1230 - cut;   // 21.12: +50 na plakietkę w wierszu rangi
+      const cut = M.feature("quests").unlocked ? 0 : 160, szer = pc(), hP = 740 - cut * 0.35, kP = szer ? clamp(Math.min(1700 / (hP + 340), ((view().x1 - view().x0) * 0.94) / 1720), 0.5, 1.7) : 1,
+        y = szer ? 450 : 540 + cut / 2, h = szer ? hP : 1230 - cut;   // 21.12: +50 na plakietkę w wierszu rangi
+      /* komputer: jedna szeroka tablica, po lewej gwiazdki i przyciski, po prawej nagrody; załoga stoi na górnej krawędzi */
+      const cala = szer ? blokStart(450, y - 340 + (h + 340) / 2, 450, H / 2 + 10, kP) : PUSTO;
       U.rays(450, y - 170, 420, "rgba(255,240,190,0.45)", 14, 0.25);
       /* 21.12: w środku marynarz gracza w rzeczach z szafy (większy, „kapitan” załogi), po bokach czterech z poziomu */
       const crew = d.colors && d.colors.length ? d.colors : ["niebieski", "czerwony", "zielony", "zolty", "fioletowy"];
@@ -1209,9 +1344,10 @@
       const sc = 0.86 + 0.14 * back(k);
       g.globalAlpha = clamp(k * 2.5, 0, 1);
       g.translate(450, y + h / 2); g.scale(sc, sc); g.translate(-450, -(y + h / 2));
-      U.panel(60, y, 780, h, { r: 46, frame: hardT });
+      if (szer) U.panel(-380, y, 1660, h, { r: 56, frame: hardT }); else U.panel(60, y, 780, h, { r: 46, frame: hardT });
       U.ribbon(450, y - 64, 600, TX(d.hard ? "TRUDNY ZALICZONY!" : "REJS UDANY!"), hardT, 48);
-      U.text(FX.level(d.level) + (d.czas && d.czas.czas ? "  •  " + U.czas(d.czas.czas) : ""), 450, y + 96, 32, P.ink2);
+      let kon = szer ? blokStart(450, y + 60, 40, y + 76, 1.06) : PUSTO;
+      U.text(FX.level(d.level) + (d.czas && d.czas.czas ? "  •  " + U.czas(d.czas.czas) : ""), 450, y + 96, szer ? 42 : 32, szer ? P.ink : P.ink2);
       if (d.gifts) {
         const pk = back(clamp(since(s, 0.9) / 0.35, 0, 1));
         g.save(); g.translate(716, y + 92); g.rotate(0.1); g.scale(pk, pk);
@@ -1235,6 +1371,7 @@
         g.restore();
         U.text(STAR_L[i], sx, y + 292, 22, got[i] ? P.ink : P.ink3, { weight: 800, max: 190 });
       }
+      kon(); const DP = 326 - 76, prawa = () => (szer ? blokStart(450, y + 326, 860, y + 76, 1) : PUSTO); kon = prawa();
       /* kafle: monety (licznik), exp, passa */
       const t1 = clamp(since(s, 0.7) / 0.8, 0, 1), base = d.coins * (d.doubled ? 2 : 1);
       const total = base + (d.bonus || 0) + (d.boostCoins || 0), passa = d.passa || 0, ty = y + 326;
@@ -1285,12 +1422,51 @@
         U.text(q.text, 162, qy + 1, 24, q.done ? P.mint[2] : P.ink2, { align: "left", weight: 800, max: 470 });
         U.text(Math.min(q.have, q.n) + "/" + q.n, 784, qy + 1, 24, P.ink2, { align: "right" });
       });
+      kon();
       g.restore();
-      if (since(s) < 0.6) return;
+      if (since(s) < 0.6) { cala(); return; }
+      const lot = szer ? [HT.dx + (218 + 410) * HT.k, HT.dy + (ty + 48 - DP) * HT.k] : [218, ty + 48];
+      if (szer) kon = blokStart(450, y + 944 - cut + 258, 40, y + h - 50, 1.1); else kon = PUSTO;
       button("next", 130, y + 944 - cut, 640, 120, P.mint, TX("DALEJ"), { size: 56, fn: () => A.next(), shine: 3, r: 48 });
       if (!d.doubled) button("double", 130, y + 1102 - cut, 470, 100, P.butter, d.bonus || d.boostCoins ? FX.coins(d.coins) : TX("×2 MONETY"), { size: 36, icon: (x, yy) => I.video(x, yy, 24), iconW: 70,   // reklama podwaja bazę bez premii: wtedy piszemy dokładną kwotę
-        fn: () => ad(() => { d.doubled = true; M.addCoins(d.coins); fly(218, ty + 48, d.coins, 0.2); }) });
+        fn: () => ad(() => { d.doubled = true; M.addCoins(d.coins); fly(lot[0], lot[1], d.coins, 0.2); }) });
       roundButton("menu", d.doubled ? 450 : 696, y + 1152 - cut, 52, P.sky, (x, yy) => I.home(x, yy, 30), () => A.home());
+      kon(); cala();
+    };
+
+    /* ---------- KONIEC DEMO (strona studia, 30.12) ---------- światy, które gracz właśnie widział, i sklepy z pełną grą.
+       Oficjalna plakietka sklepu pojawia się dopiero, gdy gra jest do pobrania (zasady Apple i Google); wcześniej zwykły kafel „WKRÓTCE” */
+    const PLAKIETKI = {};
+    function sklepKafel(id, nazwa, plik, x, y, w, h) {
+      const g = c(), sk = A.demo.sklepy[id];
+      if (sk.stan === "dostepna") {
+        let im = PLAKIETKI[plik]; if (!im) { im = PLAKIETKI[plik] = new Image(); im.src = "assets/plakietki/" + plik + "-" + window.I18N.lang + ".svg"; }
+        if (im.complete && im.naturalWidth) { const q = Math.min(w / im.naturalWidth, h / im.naturalHeight), iw = im.naturalWidth * q, ih = im.naturalHeight * q; g.drawImage(im, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih); }
+        hit(id, x, y, w, h, () => A.openUrl(sk.link));
+        return;
+      }
+      U.tile(x, y, w, h, { r: 34 });
+      U.text(TX("WKRÓTCE"), x + w / 2, y + 42, 24, P.ink3, { weight: 900, max: w - 30, drop: false });
+      U.text(nazwa, x + w / 2, y + 84, 42, P.ink, { weight: 900, max: w - 30, drop: false });
+    }
+    SCREENS.demo = (s) => {
+      const g = c(), y = 450, h = 1030, end = popup(s, y, h, TX("TO BYŁO DEMO!"), P.butter, { rw: 570, size: 42, coins: false });
+      U.rays(450, y + 250, 230, "rgba(255,226,140,0.6)", 14, 0.4);
+      A.demo.looks.forEach((l, i) => {
+        const t = clamp(since(s, 0.15 + i * 0.09) / 0.35, 0, 1); if (t <= 0) return;
+        const mx = 170 + i * 140, my = y + 170 - Math.sin(now() * 2 + i * 0.9) * 6;
+        g.save(); g.translate(mx, my); g.scale(back(t), back(t)); keepsake(Swiaty.PORTS.indexOf(l), 0, 0, 52); g.restore();
+      });
+      U.title(TX("999+ POZIOMÓW"), 450, y + 322, 68, { sw: 16, depth: 7, max: 680, fill: ["#FFFFFF", "#FFE45C"] });
+      U.wrap(TX("W pełnej grze czeka 10 portów, skrzynie z nagrodami i szafa pełna czapek, strojów i zwierzaków."), 450, y + 408, 640, 30, P.ink2, 40);
+      U.text(TX("Po więcej zajrzyj do:"), 450, y + 590, 38, P.ink, { weight: 900, max: 660 });
+      sklepKafel("appStore", "App Store", "app-store", 110, y + 632, 330, 126);
+      sklepKafel("googlePlay", "Google Play", "google-play", 460, y + 632, 330, 126);
+      if (since(s) > 0.4) {
+        button("demoOd", 150, y + 846, 600, 124, P.mint, TX("ZAGRAJ JESZCZE RAZ"), { size: 44, fn: () => A.demo.odNowa(), shine: 3, r: 48 });
+        closeBtn(806, y - 4, () => close(s));
+      }
+      end();
     };
 
     /* ---------- PRZEGRANA ---------- */
@@ -1366,12 +1542,12 @@
       closeBtn(806, y - 4, () => { close(s); promo(0.3); });
       if (since(s) < 0.45) return;
       if (d.canClaim && !claimedNow) {
+        const skad = idx === 6 ? naEkr(450, y + 875) : naEkr(218 + (idx % 3) * 232, y + 330 + Math.floor(idx / 3) * 278);
         const claim = (times) => {
           const r = M.claimDaily(times);
           if (!r) return;
           s.data.claimedAt = now();
-          const tx = idx === 6 ? 450 : 218 + (idx % 3) * 232, ty = idx === 6 ? y + 875 : y + 330 + Math.floor(idx / 3) * 278;
-          if (r.coins) fly(tx, ty, r.coins);
+          if (r.coins) fly(skad[0], skad[1], r.coins);
           if (r.item) toast(TX("Masz nowe dopalacze!"), M.ITEMS[r.item].name + " ×" + r.n, "gift");
           env.sfx.reward();
           setTimeout(() => { close(s); promo(0.3); }, 1100);
@@ -1488,8 +1664,13 @@
       if (d.dla !== D.key) { d.dla = D.key; d.wybr = D.key; }                    // po północy wybór wraca na dziś
       const wyb = D.dni.find((x) => x.key === d.wybr) || D.dni[D.dzis - 1];
       if (env.warmImage) for (let i = 0; i < 12; i++) env.warmImage(pic(odzPic(i)));      // kolekcja jest o jedno stuknięcie stąd: bez tego przez chwilę miała puste kafle
-      const end = wjazd(s, y0 + h / 2);
-      U.panel(36, y0, 828, h, { r: 54, frame: P.lilac }); U.ribbon(450, y0 - 62, 540, TX("POZIOM DNIA"), P.lilac, 58);
+      /* komputer: szeroka tablica, po lewej odznaka, przycisk i seria, po prawej kalendarz */
+      const szer = pc(), hS = 86 + rows * 122 + 150, kP = szer ? clamp(Math.min(1660 / (hS + 110), ((view().x1 - view().x0) * 0.94) / 1720), 0.5, 1.7) : 1, PR = 820;
+      const cala = szer ? blokStart(450, y0 + hS / 2 - 40, 450, H / 2, kP) : PUSTO;
+      const end = wjazd(s, y0 + (szer ? hS : h) / 2);
+      if (szer) U.panel(36 - PR / 2, y0, 828 + PR, hS, { r: 54, frame: P.lilac }); else U.panel(36, y0, 828, h, { r: 54, frame: P.lilac });
+      U.ribbon(450, y0 - 62, 540, TX("POZIOM DNIA"), P.lilac, 58);
+      let kon = szer ? blokStart(0, 0, -PR / 2, 0, 1) : PUSTO;
       /* odznaka miesiąca i droga do niej; stuknięcie otwiera kolekcję */
       const hy = y0 + 76;
       g.fillStyle = P.outline; U.rr(64, hy - 5, 772, 272, 44); g.fill();
@@ -1504,7 +1685,8 @@
       pasekMiesiaca(336, hy + 176, 446, D.ile, D.mm);
       hit("dzKolekcja", 64, hy, 772, 262, () => open("odznakiMies"));
       /* album */
-      const ay = hy + 296, ah = 86 + rows * 122;
+      kon(); if (szer) kon = blokStart(0, 0, PR / 2, 0, 1);
+      const ay = szer ? hy + 6 : hy + 296, ah = 86 + rows * 122;
       g.fillStyle = P.outline; U.rr(64, ay - 5, 772, ah + 14, 44); g.fill();
       g.fillStyle = U.vgrad(ay, ay + ah, "#3F5FD0", "#27378F"); U.rr(70, ay + 1, 760, ah, 38); g.fill();
       g.strokeStyle = "rgba(160,196,255,0.45)"; g.lineWidth = 3; U.rr(80, ay + 11, 740, ah - 20, 30); g.stroke();
@@ -1524,16 +1706,18 @@
         if (x.d <= D.dzis) hit("dz" + x.d, cx - 50, cy - 52, 100, 120, () => { if (d.wybr !== x.key) { d.wybr = x.key; env.sfx.pop(); } });
       });
       /* za co jaki medal */
-      const ly = ay + ah + 24;
+      kon(); if (szer) kon = blokStart(0, 0, -PR / 2, 0, 1);
+      const luz = szer ? (ah - 260 - 128 - 132 - 104) / 3 : 0, ly = szer ? ay + 256 + luz : ay + ah + 24;
       U.tile(64, ly, 772, 128, { r: 34 });
       MEDAL_ZA.forEach((n, i) => { const cx = 193 + i * 257; krag(medPic(i + 1), cx, ly + 47, 76); U.text(n, cx, ly + 105, 25, P.ink, { weight: 900, max: 236 }); if (i) { g.fillStyle = "#CFE6F7"; U.rr(cx - 130, ly + 24, 3, 80, 2); g.fill(); } });
       /* seria i zegar */
-      const by = ly + 160, fy = by + 170, dzisiaj = wyb.key === D.key, czas = M.state.dzien.medale[wyb.key];
+      const by = szer ? ly + 128 + luz : ly + 160, fy = szer ? by + 132 + luz : by + 170, dzisiaj = wyb.key === D.key, czas = M.state.dzien.medale[wyb.key];
       tabliczka(69, fy, 374, 104, ["#FFB35C", "#F2643D"], (x, y) => I.flame(x, y, 38, D.seria > 0, !D.seria), TX("Dni z rzędu:"), String(D.seria));
       tabliczka(457, fy, 374, 104, ["#5CC8FF", "#2C6BE0"], (x, y) => I.clock(x, y + 3, 32), TX(czas && czas.t ? "Twój czas:" : "Następny za:"), czas && czas.t ? U.czas(czas.t) : doPolnocy());
-      end();
-      closeBtn(824, y0 + 6, () => close(s));
-      if (since(s) < 0.3) return;
+      kon(); end();
+      closeBtn(szer ? 824 + PR / 2 : 824, y0 + 6, () => close(s));
+      if (since(s) < 0.3) { cala(); return; }
+      if (szer) kon = blokStart(0, 0, -PR / 2, 0, 1);
       /* jeden duży przycisk dla wybranego dnia */
       const graj = () => A.playChallenge(wyb.key), rk = rkJest() && dzisiaj, bx = rk ? 69 : 130, bw = rk ? 590 : 640;
       if (rk) {
@@ -1545,6 +1729,7 @@
       if (wyb.medal) button("dzGraj", bx, by, bw, 132, wyb.medal === 3 ? P.sky : P.butter, TX(wyb.medal === 3 ? "POPRAW CZAS" : "POPRAW MEDAL"), { size: 54, fn: graj, r: 50 });
       else if (dzisiaj || wyb.otwarty) button("dzGraj", bx, by, bw, 132, P.mint, TX("GRAJ"), { size: 68, fn: graj, shine: 3, r: 50 });
       else button("dzOdrob", 130, by, 640, 132, P.lilac, FX.odrob(FX.dataDnia(wyb.key)), { size: 44, icon: (x, yy) => I.video(x, yy, 28), iconW: 78, r: 50, shine: 3, fn: () => ad(() => { if (M.dzienOtworz(wyb.key)) graj(); }) });
+      kon(); cala();
     }
 
     /* ---------- RANKING DNIA (30.12.2026) ----------
@@ -1891,14 +2076,14 @@
     };
 
     /* kolekcja: dwanaście odznak roku, stuknięcie zdobytej zakłada ją albo zdejmuje */
-    SCREENS.odznakiMies = (s) => { backdrop(clamp(since(s) / 0.22, 0, 1)); belowSafe(() => odznakiBody(s), true); };
+    SCREENS.odznakiMies = (s) => { backdrop(clamp(since(s) / 0.22, 0, 1)); if (pc()) pcPowieksz(218, 1024, 1640, 1.6); belowSafe(() => odznakiBody(s), true); };
     function odznakiBody(s) {
-      const g = c(), D = M.dzien(), rok = s.data.rok || D.rok, L = M.dzienOdznaki(rok), lata = M.dzienLata(), li = lata.indexOf(rok), h = 1560, y0 = 218;
+      const g = c(), D = M.dzien(), rok = s.data.rok || D.rok, L = M.dzienOdznaki(rok), lata = M.dzienLata(), li = lata.indexOf(rok), y0 = 218, kl = pc() ? 6 : 3, wrs = 12 / kl, h = 488 + wrs * 268, pol = kl === 6 ? 820 : 414;      // komputer: 6 odznak w rzędzie
       const end = wjazd(s, y0 + h / 2);
-      U.panel(36, y0, 828, h, { r: 54, frame: P.sky }); U.ribbon(450, y0 - 62, 540, FX.odznakiRok(rok), P.sky, 54);
+      U.panel(450 - pol, y0, pol * 2, h, { r: 54, frame: P.sky }); U.ribbon(450, y0 - 62, 540, FX.odznakiRok(rok), P.sky, 54);
       U.text(FX.jednaNaMiesiac(D.cel), 450, y0 + 104, 32, P.ink, { max: lata.length > 1 ? 520 : 700 });
       L.forEach((o) => {
-        const x = 64 + (o.i % 3) * 262, y = y0 + 144 + Math.floor(o.i / 3) * 268, cx = x + 124, teraz = o.stan === 2, jasna = o.ma || teraz;
+        const x = 450 - (kl * 262 - 14) / 2 + (o.i % kl) * 262, y = y0 + 144 + Math.floor(o.i / kl) * 268, cx = x + 124, teraz = o.stan === 2, jasna = o.ma || teraz;
         U.tile(x, y, 248, 252, { r: 36, tone: teraz ? P.butter : o.ma ? P.sky : null, fill: jasna ? null : "#DCEBF7", glow: o.nosi ? "#FFE45C" : null });
         if (teraz) U.rays(cx, y + 98, 104, "rgba(255,190,40,0.8)", 12, 0.5);
         krag(odzPic(o.i), cx, y + 98, 164, !jasna);
@@ -1916,11 +2101,11 @@
       if (li > 0) roundButton("rokWstecz", 112, y0 + 96, 28, P.sky, (x, y) => { g.save(); g.translate(x, y); g.scale(-1, 1); I.play(0, 0, 19, "#FFFFFF"); g.restore(); }, () => rokNa(li - 1));
       if (li >= 0 && li < lata.length - 1) roundButton("rokDalej", 788, y0 + 96, 28, P.sky, (x, y) => I.play(x, y, 19, "#FFFFFF"), () => rokNa(li + 1));
       /* przy nicku */
-      const py = y0 + 1252, nosi = M.dzienNosi(), q = now() - (s.data.zm === undefined ? -9 : s.data.zm), sk = q < 0.4 ? 1 + Math.sin(q / 0.4 * Math.PI) * 0.03 : 1;
+      const py = y0 + 180 + wrs * 268, nosi = M.dzienNosi(), q = now() - (s.data.zm === undefined ? -9 : s.data.zm), sk = q < 0.4 ? 1 + Math.sin(q / 0.4 * Math.PI) * 0.03 : 1;
       U.text(nosi ? TX("Tę nosisz przy nicku") : TX("Zdobytą odznakę nosisz przy nicku"), 450, py, 32, P.ink, { max: 720 });
       g.save(); g.translate(450, py + 144); g.scale(sk, sk); g.translate(-450, -(py + 144)); drawPlate(90, py + 56, 720, {}); g.restore();
       end();
-      closeBtn(824, y0 + 6, () => close(s));
+      closeBtn(450 + pol - 40, y0 + 6, () => close(s));
     }
 
     /* ---------- REJS: porty po 20 poziomów, finał na kole, skrzynia portu (20.12) ---------- */
@@ -1943,15 +2128,19 @@
         arrived: (u) => { if (Number.isInteger(u)) env.sfx.reward(); } });
       /* góra: powrót i tytuł */
       const top = safeTop();
+      if (pc()) naglowek("cBack", TX("REJS"), 420, s); else {
       roundButton("cBack", 96, 84 + top, 44, P.sky, (x, y) => { g.save(); g.translate(x, y); g.scale(-1, 1); I.play(0, 0, 30, "#FFFFFF"); g.restore(); }, () => close(s));
-      U.title(TX("REJS"), 170, 86 + top, 62, { align: "left", max: 420 });
+      U.title(TX("REJS"), 170, 86 + top, 62, { align: "left", max: 420 }); }
       if (m.away) roundButton("mapBoat", 804, m.cardY - 78, 50, P.butter, (x, y) => I.anchor(x, y, 38, "#FFFFFF"), () => MAPA.back());
       /* dół: karta portu, do którego płyniemy, albo tego, w który gracz stuknął */
       const base = s.data.won && cur.i > 0 ? cur.i - 1 : cur.i, i = m.sel === null || m.sel === undefined ? base : m.sel,   // po zdobyciu portu karta mówi o nim
          p = A.port(i * 20 + 1), st = st_(i), y = m.cardY, tone = st === "done" ? P.mint : st === "now" ? P.butter : P.sky;
-      const x0 = Math.min(-20, vw.x0 - 20), x1 = Math.max(W + 20, vw.x1 + 20);
-      g.fillStyle = P.outline; U.rr(x0, y - 8, x1 - x0, 500, 56); g.fill();
-      g.fillStyle = U.vgrad(y, y + 380, "#F4FBFF", "#CFEBFF"); U.rr(x0, y, x1 - x0, 500, 50); g.fill();
+      const x0 = pc() ? -20 : Math.min(-20, vw.x0 - 20), x1 = pc() ? W + 20 : Math.max(W + 20, vw.x1 + 20);
+      if (pc()) U.panel(x0, y, x1 - x0, 376, { r: 56, frame: P.sky });
+      else {
+        g.fillStyle = P.outline; U.rr(x0, y - 8, x1 - x0, 500, 56); g.fill();
+        g.fillStyle = U.vgrad(y, y + 380, "#F4FBFF", "#CFEBFF"); U.rr(x0, y, x1 - x0, 500, 50); g.fill();
+      }
       const big = M.portBig(i) && st !== "done";
       U.text(FX.portNo(i + 1) + (big ? "  •  " + TX("WIELKA SKRZYNIA") : ""), 56, y + 50, 26, big ? P.lilac[2] : tone[2], { align: "left", weight: 900 });
       U.title(portName(p), 54, y + 100, 50, { align: "left", max: 560 });
@@ -2018,8 +2207,8 @@
     };
     /* odbiór: monety lecą do licznika, potem mapa, a statek wpływa do zdobytego portu */
     function portTake(s, x, y, w, from) {
-      const d = s.data;
-      button("portOk", x, y, w, 122, P.mint, TX("ODBIERZ"), { size: 46, fn: () => { close(s); fly(450, from, d.chest.coins, 0); env.sfx.pop(); open("rejs", { won: d.port }, 0.75); }, shine: 2.6 });
+      const d = s.data, skad = naEkr(450, from);
+      button("portOk", x, y, w, 122, P.mint, TX("ODBIERZ"), { size: 46, fn: () => { close(s); fly(skad[0], skad[1], d.chest.coins, 0); env.sfx.pop(); open("rejs", { won: d.port }, 0.75); }, shine: 2.6 });
     }
     /* wielka skrzynia (co piąty port, 22.12): gracz sam ją otwiera, a ze środka wyskakuje jego marynarz w nowej rzeczy */
     function portBig(s) {
@@ -2076,18 +2265,22 @@
       else I.coinPile(x, y - s * 0.05, s * (st.coins >= 50 ? 0.52 : 0.44));
     }
     const stepText = (st) => st.chest ? TX("SKARB") : st.item ? "× " + st.n : "+" + st.coins;
+    /* komputer: szeroka karta, po lewej obrazek i zasady, po prawej droga nagród i przycisk */
     SCREENS.event = (s) => {
-      const g = c(), ev = M.event(), y = 330, h = 1200, x0 = 60, w = 780, ih = 440;
-      const k = clamp(since(s) / 0.32, 0, 1);
       backdrop(clamp(since(s) / 0.22, 0, 1));
       coinsPill();
+      if (pc()) { pcPowieksz(330, 690, 1580, 1.6); blok(0, 0, -390, 0, 1, () => eventBody(s, true)); } else eventBody(s, false);
+    };
+    function eventBody(s, szer) {
+      const g = c(), ev = M.event(), y = 330, h = szer ? 690 : 1200, x0 = 60, w = 780, ih = 440, mx = szer ? 840 : 450, prawa = () => (szer ? blokStart(0, 0, 780, -590, 1) : PUSTO);
+      const k = clamp(since(s) / 0.32, 0, 1);
       g.save();
       const sc = 0.86 + 0.14 * back(k);
       g.globalAlpha = clamp(k * 2.5, 0, 1);
-      g.translate(450, y + h / 2); g.scale(sc, sc); g.translate(-450, -(y + h / 2));
-      U.panel(x0, y, w, h, { r: 46, frame: P.peach });
+      g.translate(mx, y + h / 2); g.scale(sc, sc); g.translate(-mx, -(y + h / 2));
+      U.panel(x0, y, szer ? w * 2 : w, h, { r: 46, frame: P.peach });
       /* ilustracja na całą szerokość u góry karty, płatki śniegu i lekki „oddech” obrazka */
-      g.save(); U.rr(x0, y, w, ih, 46); g.rect(x0, y + 46, w, ih - 46); g.clip();
+      g.save(); U.rr(x0, y, szer ? w + 80 : w, ih, 46); g.rect(x0, y + 46, w, ih - 46); g.clip();
       g.beginPath(); g.rect(x0, y, w, ih); g.clip();
       const zoom = 1 + Math.sin(now() * 0.5) * 0.012;
       g.save(); g.translate(450, y + ih / 2); g.scale(zoom, zoom); g.translate(-450, -(y + ih / 2));
@@ -2114,7 +2307,7 @@
       g.fillStyle = fade; g.fillRect(x0, y, w, 170);
       snow(x0, y, w, ih, 34);
       g.restore();
-      g.fillStyle = P.peach[2]; g.fillRect(x0, y + ih - 3, w, 8);
+      g.fillStyle = P.peach[2]; g.fillRect(x0, y + ih - 3, w, 8); if (szer) g.fillRect(x0 + w - 5, y, 8, ih + 5);
       /* tytuł na ilustracji */
       U.title(TX("ŚWIĄTECZNY"), 450, y + 70, 78, { wave: true, sw: 20, depth: 10, max: 700, fill: ["#FFFFFF", "#FFE45C", "#FFB21E"] });
       U.title(window.I18N.lang === "pl" ? "REJS" : TX("REJS (event)"), 450, y + 158, 96, { wave: true, sw: 24, depth: 12, fill: ["#FFFFFF", "#FF9A7A", "#FF4F3A"] });
@@ -2135,6 +2328,7 @@
         U.text(label, tx + 100, ty + 68, 22, P.ink2, { align: "left", weight: 800, max: 106 });
       });
       /* licznik prezentów */
+      const kon1 = prawa();
       const ty0 = y + ih + 246, last = ev.steps[ev.steps.length - 1].at, cnt = ev.gifts + " / " + last, cw = U.measure(cnt, 40) + 110;
       U.pill(450 - cw / 2, ty0 - 32, cw, 64, "#FFFFFF", true);
       I.gift(450 - cw / 2 + 44, ty0 - 2, 24, P.peach);
@@ -2164,17 +2358,19 @@
         /* próg pod paskiem */
         g.fillStyle = got || ready ? P.mint[1] : cur ? P.butter[1] : "#C9D6EA"; g.beginPath(); g.arc(x, ry, 22, 0, 7); g.fill();
         g.strokeStyle = P.outline; g.lineWidth = 5; g.beginPath(); g.arc(x, ry, 22, 0, 7); g.stroke();
-        U.text(String(st.at), x, ry + 1, 22, "#FFFFFF", { stroke: P.outline, sw: 5, drop: false });
+        U.text(String(st.at), x, ry + 1, 22, "#FFFFFF", { stroke: P.outline, sw: 5, drop: false, max: 34 });
       });
+      const skadF = naEkr(nodeX(Math.min(ev.claimed, ev.steps.length - 1)), ty0 + 42);
+      kon1();
       g.restore();
-      closeBtn(806, y - 4, () => close(s));
+      closeBtn(szer ? 1586 : 806, y - 4, () => close(s));
       if (since(s) < 0.4) return;
-      const by = y + h - 190;
+      const kon2 = prawa(), by = szer ? y + 1086 : y + h - 190;
       if (ev.ready) {
         button("evClaim", 130, by, 640, 136, P.butter, TX("ODBIERZ NAGRODĘ"), { size: 50, shine: 2.6, r: 52, fn: () => {
           const i = ev.claimed, r = M.claimEvent();
           if (!r) return;
-          const fx = nodeX(i), fy = ty0 + 42;
+          const [fx, fy] = skadF;
           if (r.coins) fly(fx, fy, r.coins);
           if (r.item) toast(TX(r.chest ? "Świąteczny skarb!" : "Prezent z rejsu!"), M.ITEMS[r.item].name + " ×" + r.n, "gift");
           env.sfx.reward();
@@ -2187,7 +2383,8 @@
         U.text(FX.toNextGift(left), 450, by - 34, 26, P.ink2, { weight: 800 });
         button("evPlay", 130, by, 640, 136, P.mint, TX("GRAJ"), { size: 64, shine: 3, r: 52, fn: () => { close(s); if (!has("home")) return; A.play(); } });
       }
-    };
+      kon2();
+    }
     /* pierwsze wejście w czasie eventu: pokaż baner raz */
     function promo(delay) {
       const ev = M.event();
@@ -2211,6 +2408,12 @@
       const g = c(), d = s.data, W = M.wheel(), n = M.WHEEL.length, seg = (Math.PI * 2) / n;
       backdrop(clamp(since(s) / 0.3, 0, 1));
       coinsPill();
+      if (pc()) {                                                // komputer: koło na całą wysokość okna, a gdy dochodzą przyciski, płynnie się odsuwa
+        const cel = d.done || (!W.canSpin && d.spinAt === undefined) ? 1 : 0, dt = clamp(now() - (d.zt || now()), 0, 0.1);
+        d.zoom = d.zoom === undefined ? cel : d.zoom + (cel - d.zoom) * (1 - Math.exp(-dt * 9)); d.zt = now();
+        pcPowieksz(228, 1090 + 480 * d.zoom, 780, 1.6);
+      }
+      const skadK = naEkr(450, 900);
       const k = clamp(since(s) / 0.4, 0, 1);
       if (d.rot === undefined) d.rot = 0;
       /* obrót: wolniej i wolniej (ease out), tyknięcie przy każdej granicy pola */
@@ -2255,7 +2458,7 @@
         g.save(); g.clip(); g.strokeStyle = "rgba(255,255,255,0.35)"; g.lineWidth = 10; g.beginPath(); g.arc(0, 0, R - 8, a0, a0 + seg); g.stroke(); g.restore();
         g.save(); g.rotate(a0 + seg / 2 + Math.PI / 2);
         prizeIcon(p, 0, -R * 0.53, 74);
-        U.text(prizeText(p), 0, -R * 0.82, 32, "#FFFFFF", { stroke: P.outline, sw: 9, drop: false, max: 140 });
+        U.text(prizeText(p), 0, -R * 0.82, 32, "#FFFFFF", { stroke: P.outline, sw: 9, drop: false, max: pc() ? 176 : 140 });
         g.restore();
       }
       g.restore();
@@ -2284,7 +2487,7 @@
       if (d.done) {
         const t = clamp((now() - d.done) / 0.35, 0, 1), p = d.prize;
         g.save(); g.globalAlpha = t;
-        g.fillStyle = "rgba(30,34,80,0.72)"; g.fillRect(-500, -500, W + 1000, H + 1000);   /* ciemniej: koło nie prześwituje przez opis nagrody */
+        g.fillStyle = "rgba(22,26,72,0.82)"; g.fillRect(-2500, -500, 5900, H + 1000);      // nie W: tu W to stan koła, a nie szerokość (przez to nic się nie przyciemniało)   /* ciemniej: koło nie prześwituje przez opis nagrody */
         U.rays(450, 900, 520, p.jackpot ? "rgba(255,220,120,0.7)" : "rgba(255,240,190,0.5)", 14, 0.35);
         g.translate(450, 900); g.scale(back(t), back(t));
         U.glow(0, 0, 240, "rgba(255,240,180,0.9)");
@@ -2303,7 +2506,7 @@
           if (!d.claimed) {
             button("wClaim", 150, 1310, 600, 130, P.mint, TX("ODBIERZ"), { size: 54, shine: 2.6, r: 50, fn: () => {
               d.claimed = true;
-              if (d.result.coins) fly(450, 900, d.result.coins);
+              if (d.result.coins) fly(skadK[0], skadK[1], d.result.coins);
               if (d.result.item) toast(TX("Masz nowe dopalacze!"), M.ITEMS[d.result.item].name + " ×" + d.result.n, "gift");
               if (d.result.look) toast(TX("Nowy wygląd!"), FX.inWardrobe(d.result.look.name), "bag");
               env.sfx.reward();
@@ -2338,61 +2541,63 @@
     /* ---------- ZADANIA DNIA ---------- */
     const QICON = { win: "trophy", boats: "boat", sailors: "person", combo: "combo", big: "boat", clean: "star", streak: "flame", tow: "tow" };
     SCREENS.quests = (s) => {
-      const g = c(), y = 450, h = 1100, ql = M.quests();
-      const end = popup(s, y, h, TX("ZADANIA DNIA"), P.sky, { rw: 560 });
+      const g = c(), y = 450, h = 1100, ql = M.quests(), L = pc() ? -70 : 100, R = pc() ? 970 : 800;      // komputer: szersze okienko, nazwy zadań bez zmniejszania
+      const end = popup(s, y, h, TX("ZADANIA DNIA"), P.sky, { rw: 560, w: 1120 });
       U.pill(240, y + 82, 420, 54, P.cream2);
       I.clock(284, y + 108, 21);
       U.text(FX.newIn(untilMidnight()), 476, y + 111, 27, P.ink, { weight: 900 });
       ql.forEach((q, i) => {
         const qy = y + 166 + i * 224;
-        U.tile(100, qy, 700, 200, { r: 34, tone: q.done && !q.claimed ? P.mint : null, glow: q.done && !q.claimed ? "rgba(76,203,142," + (0.5 + 0.4 * Math.sin(now() * 6)) + ")" : null });
-        g.fillStyle = U.vgrad(qy + 30, qy + 150, P.sky[0], "#FFFFFF"); g.beginPath(); g.arc(178, qy + 84, 52, 0, 7); g.fill();
-        const ic = QICON[q.type];
-        if (ic === "tow") env.itemIcon("tow", 178, qy + 80, 0.55); else statIcon(ic, 178, qy + 80);
-        U.text(q.text, 254, qy + 50, 29, P.ink, { align: "left", max: 330 });
-        U.bar(254, qy + 86, 320, 34, q.have / q.n, q.done ? P.mint : P.sky);
-        U.text(Math.min(q.have, q.n) + " / " + q.n, 414, qy + 104, 22, P.ink, { weight: 900 });
-        I.coin(270, qy + 160, 17);
-        U.text("+" + q.coins + "    " + FX.xp(25), 296, qy + 162, 24, P.coin[2], { align: "left" });
-        if (q.claimed) I.badgeCheck(704, qy + 96, 40);
-        else button("q" + i, 604, qy + 58, 176, 84, P.mint, TX("ODBIERZ"), { size: 26, shine: q.done ? 2.4 : 0, fn: q.done ? () => {
+        U.tile(L, qy, R - L, 200, { r: 34, tone: q.done && !q.claimed ? P.mint : null, glow: q.done && !q.claimed ? "rgba(76,203,142," + (0.5 + 0.4 * Math.sin(now() * 6)) + ")" : null });
+        g.fillStyle = U.vgrad(qy + 30, qy + 150, P.sky[0], "#FFFFFF"); g.beginPath(); g.arc(L + 78, qy + 84, 52, 0, 7); g.fill();
+        const ic = QICON[q.type], skad = naEkr(R - 110, qy + 100);
+        if (ic === "tow") env.itemIcon("tow", L + 78, qy + 80, 0.55); else statIcon(ic, L + 78, qy + 80);
+        U.text(q.text, L + 154, qy + 50, 29, P.ink, { align: "left", max: R - L - 370 });
+        U.bar(L + 154, qy + 86, R - L - 380, 34, q.have / q.n, q.done ? P.mint : P.sky);
+        U.text(Math.min(q.have, q.n) + " / " + q.n, L + 154 + (R - L - 380) / 2, qy + 104, 22, P.ink, { weight: 900 });
+        I.coin(L + 170, qy + 160, 17);
+        U.text("+" + q.coins + "    " + FX.xp(25), L + 196, qy + 162, 24, P.coin[2], { align: "left" });
+        if (q.claimed) I.badgeCheck(R - 96, qy + 96, 40);
+        else button("q" + i, R - 196, qy + 58, 176, 84, P.mint, TX("ODBIERZ"), { size: 26, shine: q.done ? 2.4 : 0, fn: q.done ? () => {
           const r = M.claimQuest(i);
           if (!r) return;
-          fly(690, qy + 100, r.reward.coins);
+          fly(skad[0], skad[1], r.reward.coins);
           env.sfx.reward();
           r.ups.forEach((u) => open("rankup", u, 0.5));
         } : null });
       });
       const cy = y + 850, ready = M.chestReady(), got = M.state.day.chest, doneN = ql.filter((q) => q.claimed).length;
-      U.tile(100, cy, 700, 210, { r: 34, tone: P.butter, glow: ready ? "rgba(255,170,40," + (0.55 + 0.45 * Math.sin(now() * 6)) + ")" : null });
-      if (ready) U.rays(200, cy + 100, 140, "rgba(255,214,110,0.7)", 12, 0.6);
+      const skadS = naEkr(L + 100, cy + 90);
+      U.tile(L, cy, R - L, 210, { r: 34, tone: P.butter, glow: ready ? "rgba(255,170,40," + (0.55 + 0.45 * Math.sin(now() * 6)) + ")" : null });
+      if (ready) U.rays(L + 100, cy + 100, 140, "rgba(255,214,110,0.7)", 12, 0.6);
       const wob = ready ? Math.sin(now() * 14) * 0.06 * (Math.sin(now() * 2) > 0.3 ? 1 : 0) : 0;
-      g.save(); g.translate(200, cy + 120); g.rotate(wob); I.chest(0, 0, 60, got); g.restore();
-      U.text(TX("Skrzynia za komplet"), 290, cy + 52, 30, P.ink, { align: "left" });
-      U.text(FX.chest(M.CHEST.coins), 290, cy + 92, 24, P.coin[2], { align: "left", weight: 800, max: 300 });
-      if (got) I.badgeCheck(704, cy + 104, 40);
+      g.save(); g.translate(L + 100, cy + 120); g.rotate(wob); I.chest(0, 0, 60, got); g.restore();
+      U.text(TX("Skrzynia za komplet"), L + 190, cy + 52, 30, P.ink, { align: "left" });
+      U.text(FX.chest(M.CHEST.coins), L + 190, cy + 92, 24, P.coin[2], { align: "left", weight: 800, max: R - L - 400 });
+      if (got) I.badgeCheck(R - 96, cy + 104, 40);
       else {
-        U.bar(290, cy + 128, 280, 30, doneN / 3, P.butter);
-        U.text(doneN + " / 3", 430, cy + 144, 20, P.ink, { weight: 900 });
-        button("chest", 604, cy + 62, 176, 84, P.butter, TX("OTWÓRZ"), { size: 26, shine: ready ? 2 : 0, fn: ready ? () => {
+        U.bar(L + 190, cy + 128, R - L - 420, 30, doneN / 3, P.butter);
+        U.text(doneN + " / 3", L + 190 + (R - L - 420) / 2, cy + 144, 20, P.ink, { weight: 900 });
+        button("chest", R - 196, cy + 62, 176, 84, P.butter, TX("OTWÓRZ"), { size: 26, shine: ready ? 2 : 0, fn: ready ? () => {
           const r = M.claimChest();
           if (!r) return;
-          fly(200, cy + 90, r.coins);
+          fly(skadS[0], skadS[1], r.coins);
           toast(TX("Skrzynia otwarta!"), TX("Holownik") + " ×1", "gift");
           env.sfx.reward();
         } : null });
       }
       end();
-      closeBtn(806, y - 4, () => close(s));
+      closeBtn(pc() ? 976 : 806, y - 4, () => close(s));
     };
 
     /* ---------- WSZYSTKIE ODZNAKI ---------- */
     SCREENS.badges = (s) => {
       /* 17 odznak nie mieści się w okienku: strony po 9 (21.12, wcześniej dolny rząd wychodził pod ekran i nie dało się go odebrać) */
-      const all = M.badges(), PER = 9, pages = Math.ceil(all.length / PER), y = 330, h = 1246;
+      const pk = pc(), kol = pk ? 6 : 3, all = M.badges(), PER = pk ? 18 : 9, pages = Math.ceil(all.length / PER), y = 330, h = pk && pages === 1 ? 1112 : 1246;      // komputer: wszystkie na jednej stronie
       const page = s.data.page === undefined ? 0 : s.data.page, bl = all.slice(page * PER, page * PER + PER);
-      const end = popup(s, y, h, TX("ODZNAKI"), P.sky, { rw: 480 });
-      bl.forEach((b, i) => badgeTile(b, 89 + (i % 3) * 246, y + 78 + Math.floor(i / 3) * 336, 230, 320, { about: true }));
+      const end = popup(s, y, h, TX("ODZNAKI"), P.sky, { rw: 480, w: 1900 });
+      const bw = pk ? 290 : 230, bx0 = 450 - (kol * (bw + 16) - 16) / 2;
+      bl.forEach((b, i) => badgeTile(b, bx0 + (i % kol) * (bw + 16), y + 78 + Math.floor(i / kol) * 336, bw, 320, { about: true }));
       if (pages > 1) {
         const py = y + h - 88, turn = (d) => { s.data.page = (page + d + pages) % pages; };
         const arrow = (dir) => (cx, cy) => { const g = c(); g.fillStyle = "#FFFFFF"; g.beginPath(); g.moveTo(cx + dir * 15, cy); g.lineTo(cx - dir * 9, cy - 17); g.lineTo(cx - dir * 9, cy + 17); g.closePath(); g.fill(); };
@@ -2404,16 +2609,16 @@
         if (other) U.dot(662, py - 34, other);
       }
       end();
-      closeBtn(806, y - 4, () => close(s));
+      closeBtn(pk ? 1366 : 806, y - 4, () => close(s));
     };
 
     /* ---------- SKLEP (okienko w trakcie gry) ---------- */
     SCREENS.shop = (s) => {
       const SHOPY = Math.max(330, 204 + (env.safeTop ? env.safeTop() : 0));
-      const end = popup(s, SHOPY, 1270, TX("SKLEP"), P.lilac, { rw: 440 });
-      shopBody(SHOPY + 80, false);
+      const pk = pc(), end = popup(s, SHOPY, pk ? 700 : 1270, TX("SKLEP"), P.lilac, { rw: 440, w: 1580 });
+      shopBody(SHOPY + 80, pk);
       end();
-      closeBtn(806, SHOPY - 4, () => close(s));
+      closeBtn(pk ? 1206 : 806, SHOPY - 4, () => close(s));
     };
 
     /* ---------- GARDEROBA (od 18.12) ----------
@@ -2447,11 +2652,13 @@
       const slide = (1 - easeOut(k)) * 60;
       g.save(); g.translate(0, slide); g.globalAlpha = easeOut(k);
       /* nagłówek */
-      roundButton("wBack", 96, 84, 44, P.sky, (x, y) => { g.save(); g.translate(x, y); g.scale(-1, 1); I.play(0, 0, 30, "#FFFFFF"); g.restore(); }, () => close(s));
-      U.title(TX("MARYNARZ"), 170, 86, 62, { align: "left", max: 360 });
+      naglowek("wBack", TX("MARYNARZ"), 360, s);
       coinsPill();
       /* scena: promienie, podest, marynarz; kamera podjeżdża do głowy na zakładkach z twarzą i czapką */
       const SX = 40, SY = 168, SW = 820, SH = 752;
+      /* komputer: scena po lewej, zakładki z rzeczami po prawej, obie tej samej wysokości */
+      const kW = pc() ? clamp(Math.min(1610 / 912, ((view().x1 - view().x0) * 0.93) / 1874), 0.5, 1.72) : 1, sW = 912 / 752;
+      let kon = pc() ? blokStart(450, SY + SH / 2, 450 - (937 - 410 * sW) * kW, 1050, kW * sW) : PUSTO;
       U.panel(SX, SY, SW, SH, { r: 48, frame: P.sky, fill: "#BFEBFF" });
       g.save(); U.rr(SX, SY, SW, SH, 48); g.clip();
       const bgr = g.createRadialGradient(450, SY + SH * 0.46, 20, 450, SY + SH * 0.46, 520);
@@ -2475,6 +2682,7 @@
       g.restore();
       if (tc < 0.9) U.sparkles(450, feet - u * 0.36, u * 0.26, u * 0.2, 14, "#FFFFFF");
       g.restore();
+      kon(); kon = pc() ? blokStart(450, 942 + 456, 450 + (937 - 410) * kW, 1050, kW) : PUSTO;
       /* zakładki */
       const TY = 952, TG = 8, TW = Math.floor((808 - TG * (WTABS.length - 1)) / WTABS.length), TH = 100;
       WTABS.forEach((t, i) => {
@@ -2543,6 +2751,7 @@
       } else if (tr) {
         button("wLocked", 170, 1726, 560, 128, P.grey, tr.lock.rank ? FX.fromRank(tr.lock.rank) : TX("Z EVENTU ŚWIĄT"), { size: 44, sub: TX(tr.lock.rank ? "Zdobywaj exp, wygrywając poziomy" : "Wraca w kolejne święta") });
       } else button("wDone", 170, 1726, 560, 128, P.mint, TX("GOTOWE"), { size: 56, fn: () => close(s) });
+      kon();
       g.restore();
     }
 
@@ -2559,16 +2768,19 @@
     function plateBody(s, g, d, k) {
       const slide = (1 - easeOut(k)) * 60, SL = window.Slowa, lang = window.I18N.lang, PL = M.plate();
       g.save(); g.translate(0, slide); g.globalAlpha = easeOut(k);
-      roundButton("pBack", 96, 84, 44, P.sky, (x, y) => { g.save(); g.translate(x, y); g.scale(-1, 1); I.play(0, 0, 30, "#FFFFFF"); g.restore(); }, () => close(s));
-      U.title(TX("PLAKIETKA"), 170, 86, 62, { align: "left", max: 380 });
+      naglowek("pBack", TX("PLAKIETKA"), 380, s);
       coinsPill();
       /* podgląd: przymierzane tło albo ramka; podskok po zmianie */
       const tr = d.try && d.try.cat === d.tab ? d.try : null, over = tr ? { [tr.cat]: tr.id } : {};
       const tc = now() - d.changed, hop = tc < 0.5 ? Math.sin(tc * 16) * Math.exp(-tc * 6) : 0;
+      const kP = pc() ? clamp(Math.min(1640 / 1412, ((view().x1 - view().x0) * 0.93) / 2260), 0.5, 1.2) : 1, kL = kP * 1.72;      // komputer: wielka plakietka po lewej, wybór po prawej
+      let kon = pc() ? blokStart(450, 300, 450 - (1130 - 390 * 1.72) * kP, 1050, kL) : PUSTO;
+      if (pc()) U.rays(450, 300, 520, "rgba(255,255,255,0.2)", 18, 0.12);
       g.save(); g.translate(450, 300); g.scale(1 + hop * 0.04, 1 - hop * 0.04); g.translate(-450, -300);
       drawPlate(60, 200, 780, over);
       g.restore();
       if (tc < 0.8) U.sparkles(450, 300, 380, 90, 12, "#FFFFFF");
+      kon(); kon = pc() ? blokStart(450, 442 + 706, 450 + (1130 - 410) * kP, 1050, kP) : PUSTO;
       /* zakładki */
       const TY = 452, TG = 10, TW = Math.floor((808 - TG * (PTABS.length - 1)) / PTABS.length), TH = 96;
       PTABS.forEach((t, i) => {
@@ -2587,6 +2799,7 @@
       const changed = () => { d.changed = now(); env.sfx.pop(); };
       if (d.tab === "nick" && SL) {
         /* dwa bębny słów: strzałki góra/dół, sąsiednie słowa blado; po hiszpańsku rzeczownik pierwszy (jak w nicku) */
+        const kn = pc() ? blokStart(0, 0, 0, 140, 1) : PUSTO;
         U.text(TX("Złóż nick z dwóch słów"), 450, GY + 64, 34, P.ink, { max: 740 });
         const cols = [{ key: "adj", n: SL.nAdj, word: (i) => SL.adj(i, lang, PL.noun) }, { key: "noun", n: SL.nNoun, word: (i) => SL.noun(i, lang) }];
         if (lang === "es") cols.reverse();
@@ -2621,6 +2834,7 @@
           if (M.setNick(a, n)) { d.rolled = now(); changed(); }
         });
         U.text(TX("Tylko gotowe słowa, bez wpisywania."), 450, GY + 790, 26, P.ink2, { weight: 800, max: 740 });
+        kn();
       } else if (d.tab === "bg" || d.tab === "frame") {
         /* sześć wierszy: mała plakietka z tym tłem albo ramką, nazwa i cena */
         const items = M.plateItems(d.tab), rowH = 176;
@@ -2671,6 +2885,7 @@
           } });
         } });
       } else button("pDone", 170, 1726, 560, 128, P.mint, TX("GOTOWE"), { size: 56, fn: () => close(s) });
+      kon();
       g.restore();
     }
 
@@ -2678,11 +2893,21 @@
        Pokój marynarza: drewniane ściany, iluminator z morzem, półki z trofeami (odznaki gracza), marynarz z szafy na dywanie.
        Stuknięcie w marynarza: podskok z dymkiem, obrót, taniec, łaskotki (po kolei). Piłkę przeciąga się palcem i rzuca;
        zwierzak z szafy leci (papuga, mewa) albo biegnie bokiem (krab) po piłkę i odnosi ją marynarzowi. Bez kar i bez stanu w zapisie. */
-    const CAB = { SX: 20, SY: 200, SW: 860, SH: 1460, FX: 0.93, FEET: 1335, U: 740, BALL_R: 40, BALL_Y: 1478 };
+    const CAB_TEL = { SX: 20, SY: 200, SW: 860, SH: 1460, FX: 0.93, FEET: 1335, U: 740, BALL_R: 40, BALL_Y: 1478 };
+    let CAB = CAB_TEL;
     /* tło assets/kajuta_tlo.webp (21.12, grafiki_event/kajuta/kajuta_e_x2.jpg): wymiary i miejsca w pikselach obrazka.
        glass = środek i promień wyciętej szyby, shelfX = prawy koniec półek (przed latarnią), shelves = blat półek, rug = środek dywanu */
     const CAB_BALL_DIR = -1;  // klatka k = piłka obrócona o k·15° w lewo (sprawdzone porównaniem pikseli), więc obrót w prawo bierze klatki od końca
-    const CAB_IMG = { w: 1696, h: 2528, glass: [1319, 791, 227], shelfX: 790, shelves: [745, 1035], rug: [848, 1900] };
+    const CAB_IMG_TEL = { plik: "kajuta_tlo", w: 1696, h: 2528, glass: [1319, 791, 227], shelfX: 790, shelves: [745, 1035], rug: [848, 1900] };
+    /* komputer: ta sama kajuta poszerzona (assets/pc_kajuta.webp z grafiki_event/kajuta/kajuta_pc_x2.jpg), wypełnia całe okno; półki lekko pochyłe: [y z lewej, y z prawej] */
+    const CAB_IMG_PC = { plik: "pc_kajuta", w: 1376, h: 768, glass: [842.5, 248.5, 74.5], shelfX0: 262, shelfX: 704, shelves: [219, 330], shelves2: [234, 323], rug: [688, 600] };
+    let CAB_IMG = CAB_IMG_TEL;
+    function cabUklad() {
+      if (!pc()) { CAB = CAB_TEL; CAB_IMG = CAB_IMG_TEL; return; }
+      const v = view(), vw = v.x1 - v.x0, sc = Math.max(vw / 1376, H / 768), top = Math.min(0, (H - 768 * sc) * 0.7);      // jak background-size: cover, dywan na środku okna
+      CAB_IMG = CAB_IMG_PC;
+      CAB = { SX: v.x0, SY: top, SW: vw, SH: 768 * sc, FX: 0.5, FEET: Math.min(1590, top + 625 * sc), U: 1140, BALL_R: 60, BALL_Y: Math.min(1690, top + 672 * sc) };
+    }
     /* widok za szybą: horyzont kołysze się z falą, chmury, wysepki i fale płyną w lewo (płyniemy w prawo),
        co kilkanaście sekund mija nas łódź z gry w innym kolorze niż łódź gracza, nad wodą mewy */
     function cabWindow(g, cx, cy, r, t) {
@@ -2749,10 +2974,11 @@
       g.restore();
     }
     SCREENS.cabin = (s) => {
+      cabUklad();
       const g = c(), d = s.data, k = clamp(since(s) / 0.3, 0, 1);
       if (!d.init) {
         d.init = true; d.react = 0; d.reactAt = -10; d.reactKind = -1; d.bubble = null; d.last = now();
-        d.ball = { x: 230, y: CAB.BALL_Y, vx: 0, vy: 0, rot: 0, held: false, hist: [] };
+        d.ball = { x: pc() ? -130 : 230, y: CAB.BALL_Y, vx: 0, vy: 0, rot: 0, held: false, hist: [] };
         d.pet = { mode: "home", x: 0, y: 0, t: 0 }; d.happyAt = -10; d.hearts = [];
       }
       pageBg(1);                                         // tło jak pod Profilem: od razu pełne, wjeżdża tylko zawartość (bez podwójnej klatki, Rafał 21.12)
@@ -2766,33 +2992,34 @@
       const L = M.look(), petId = L.zwierzak && L.zwierzak !== "brak" && cabPetFrame(L.zwierzak) ? L.zwierzak : null;
       const slide = (1 - easeOut(k)) * 60;
       g.save(); g.translate(0, slide); g.globalAlpha = easeOut(k);
-      roundButton("cBack", 96, 84, 44, P.sky, (x, y) => { g.save(); g.translate(x, y); g.scale(-1, 1); I.play(0, 0, 30, "#FFFFFF"); g.restore(); }, () => close(s));
-      U.title(TX("KAJUTA"), 170, 86, 62, { align: "left", max: 360 });
-      coinsPill();
+      const szer = pc();
+      if (!szer) { naglowek("cBack", TX("KAJUTA"), 360, s); coinsPill(); }
       /* ---- scena: tło kajuty z modelu obrazów (zabawkowe 3D jak port na ekranie głównym), szyba iluminatora wycięta;
          za szybą żywe morze widziane z płynącego statku ---- */
-      const bgIm = pic("kajuta_tlo"), sc = SH / CAB_IMG.h, ox = SX + (SW - CAB_IMG.w * sc) * CAB.FX;
+      const bgIm = pic(CAB_IMG.plik), sc = SH / CAB_IMG.h, ox = SX + (SW - CAB_IMG.w * sc) * CAB.FX;
       const ip = (x, y) => [ox + x * sc, SY + y * sc];
-      g.fillStyle = P.outline; U.rr(SX - 8, SY - 8, SW + 16, SH + 16, 54); g.fill();
-      g.save(); U.rr(SX, SY, SW, SH, 48); g.clip();
+      if (!szer) { g.fillStyle = P.outline; U.rr(SX - 8, SY - 8, SW + 16, SH + 16, 54); g.fill(); }
+      g.save(); if (szer) { g.beginPath(); g.rect(SX, -100, SW, H + 200); } else U.rr(SX, SY, SW, SH, 48); g.clip();
       { const [wx, wy] = ip(CAB_IMG.glass[0], CAB_IMG.glass[1]); cabWindow(g, wx, wy, CAB_IMG.glass[2] * sc + 8, t); }
       if (bgIm) g.drawImage(bgIm, ox, SY, CAB_IMG.w * sc, SH);
       else { g.fillStyle = U.vgrad(SY, SY + SH, "#F0BE80", "#C98B50"); g.fillRect(SX, SY, SW, SH); }
       /* półki z trofeami: odznaki gracza (zdobyty stopień = medal w jego kolorze, brak = pusty zarys) */
       const bl = M.badges(), won = bl.filter((b) => b.tier > 0).length, shelfX = ip(CAB_IMG.shelfX, 0)[0], SHF = M.shelf();
-      { const ly = ip(0, CAB_IMG.shelves[0])[1] - 112, pw = U.measure(TX("Ustaw"), 26) + 40, px = shelfX - pw - 6;
-        U.text(TX("Trofea") + "  " + won + " / " + bl.length, SX + 40, ly, 32, "#FFFFFF", { align: "left", stroke: "#7A4520", sw: 8, max: px - SX - 56 });
+      const polL = szer ? ip(CAB_IMG.shelfX0, 0)[0] : SX;
+      { const trofea = szer ? blokStart(shelfX, ip(0, CAB_IMG.shelves[0])[1] - 112, shelfX, ip(0, CAB_IMG.shelves[0])[1] - 160, 1.4) : PUSTO;
+        const ly = ip(0, CAB_IMG.shelves[0])[1] - 112, pw = U.measure(TX("Ustaw"), 26) + 40, px = szer ? shelfX + (polL - shelfX) / 1.4 + 30 + U.measure(TX("Trofea") + "  " + won + " / " + bl.length, 32) : shelfX - pw - 6;
+        U.text(TX("Trofea") + "  " + won + " / " + bl.length, szer ? shelfX + (polL - shelfX) / 1.4 + 10 : SX + 40, ly, 32, "#FFFFFF", { align: "left", stroke: "#7A4520", sw: 8, max: szer ? 400 : px - SX - 56 });
         const dn = isDown("cShelf") ? 3 : 0;
         g.fillStyle = P.outline; U.rr(px - 4, ly - 26, pw + 8, 56, 28); g.fill();
         g.fillStyle = U.vgrad(ly - 22, ly + 26, "#FFFFFF", "#FFE9B8"); U.rr(px, ly - 22 + dn, pw, 48 - dn, 24); g.fill();
         U.text(TX("Ustaw"), px + pw / 2, ly + 2 + dn, 26, P.ink, { drop: false });
-        hit("cShelf", px - 10, ly - 36, pw + 20, 76, () => open("shelf")); }
+        hit("cShelf", px - 10, ly - 36, pw + 20, 76, () => open("shelf")); trofea(); }
       /* 10 miejsc, 5 na półce; wybrane przez gracza albo samo (najwyższe stopnie najpierw), wolne miejsca puste */
-      const perRow = M.SHELF_MAX / 2, gap = (shelfX - SX - 34) / perRow, slots = SHF.ids.map((id) => bl.find((b) => b.id === id));
+      const perRow = M.SHELF_MAX / 2, gap = szer ? (shelfX - polL) / perRow : (shelfX - SX - 34) / perRow, slots = SHF.ids.map((id) => bl.find((b) => b.id === id));
       CAB_IMG.shelves.forEach((iy, r) => {
-        const sy = ip(0, iy)[1];
         for (let i = 0; i < perRow; i++) {
-          const b = slots[r * perRow + i], cx = SX + 20 + gap * (i + 0.5), R = Math.min(28, gap * 0.4), cy = sy - R - 3;
+          const b = slots[r * perRow + i], cx = (szer ? polL : SX + 20) + gap * (i + 0.5), R = Math.min(szer ? 58 : 28, gap * 0.4),
+            sy = szer ? ip(0, iy + (CAB_IMG.shelves2[r] - iy) * ((i + 0.5) / perRow))[1] + 6 : ip(0, iy)[1], cy = sy - R - 3;
           if (!b) continue;
           g.fillStyle = "rgba(70,35,10,0.28)"; g.beginPath(); g.ellipse(cx + 3, sy, R * 0.9, 5, 0, 0, 7); g.fill();
           shelfMedal(b, cx, cy, R, d.trophy === b.id ? Math.sin((t - d.trophyAt) * 18) * Math.exp(-(t - d.trophyAt) * 4) * 0.4 : 0);
@@ -2805,7 +3032,7 @@
       const look = wLook({}), turnOK = !!(env.obrotReady && env.obrotReady(look.color, look));
       if (d.mx === undefined) { d.mx = CX; d.yaw = 0; d.yawTo = 0; d.walk = null; d.idleAt = t + 5; }
       const rt = t - d.reactAt, rk = d.reactKind, WIN_X = Math.round(ip(CAB_IMG.glass[0], 0)[0]) - 20;
-      const minMX = SX + 150, maxMX = SX + SW - 150;
+      const minMX = szer ? Math.max(-330, SX + 200) : SX + 150, maxMX = szer ? Math.min(1230, SX + SW - 200) : SX + SW - 150;
       const busy = (rk === 0 && rt < 0.7) || (rk === 1 && rt < 1) || (rk === 2 && rt < 2.4) || (rk === 3 && rt < 0.85) || (rk === 5 && rt < 1);
       /* spacer: najpierw obrót w stronę celu, potem kroki; po dojściu: przy iluminatorze patrzy na morze, potem wraca przodem */
       const W_ = d.walk;
@@ -2851,7 +3078,7 @@
       if (!turnOK) yaw = 0;
       const ysnap = (((Math.round(yaw / 22.5) * 22.5) % 360) + 360) % 360, front = ysnap === 0;
       const MX = d.mx;
-      g.fillStyle = "rgba(20,30,80,0.25)"; g.beginPath(); g.ellipse(MX, FEET + 4, 140 - lift * 0.5, 26, 0, 0, 7); g.fill();
+      g.fillStyle = "rgba(20,30,80,0.25)"; g.beginPath(); g.ellipse(MX, FEET + 4, UU * 0.19 - lift * 0.5, UU * 0.035, 0, 0, 7); g.fill();
       g.save(); g.translate(MX, FEET - lift - pv); g.rotate(rot); g.scale(sx, sy); g.translate(-MX, -(FEET - pv));
       const petHome = petId && d.pet.mode === "home";
       /* przodem zwierzak rysowany osobno (kołysze się na ramieniu); obrócony: jego warstwa obraca się razem z postacią */
@@ -2859,7 +3086,7 @@
       g.restore();
       if (rk === 2 && rt < 2.4) for (let i = 0; i < 3; i++) { const p = ((rt * 0.8 + i / 3) % 1); g.save(); g.globalAlpha = 1 - p; U.text("♪", MX - 180 + i * 180, FEET - UU * 0.5 - p * 160, 54, ["#FF8CC6", "#5FE08A", "#FFC93D"][i], { stroke: P.outline, sw: 6, drop: false }); g.restore(); }
       if (((rk === 1 || rk === 3) && rt < 0.9) || (happy && t - d.happyAt < 0.9)) U.sparkles(MX, FEET - UU * 0.26, 240, 190, 10, "#FFFFFF");
-      hit("cSailor", MX - 180, FEET - UU * 0.6, 360, UU * 0.6 + 12, () => {
+      hit("cSailor", MX - UU * 0.243, FEET - UU * 0.6, UU * 0.486, UU * 0.6 + 12, () => {
         const kinds = turnOK ? [0, 1, 2, 3, 4, 5] : [0, 2, 3, 5];
         const kind = kinds[d.react % kinds.length]; d.react++;
         if (kind === 4) { d.walk = { phase: "go", x: WIN_X, then: "window" }; d.reactKind = -1; d.bubble = { text: TX("Zobaczmy, co słychać!"), t: now() }; env.sfx.hop(); return; }
@@ -2948,9 +3175,20 @@
       }
       /* podpowiedź na dole sceny */
       const tip = petId ? TX("Przeciągnij piłkę i rzuć!") : TX("Załóż zwierzaka w szafie, a przyniesie piłkę");
-      g.fillStyle = "rgba(255,255,255,0.85)"; const tw = Math.min(740, U.measure(tip, 28) + 60); U.rr(450 - tw / 2, SY + SH - 86, tw, 58, 29); g.fill();
-      U.text(tip, 450, SY + SH - 56, 28, P.ink, { weight: 800, max: tw - 30 });
+      g.fillStyle = "rgba(255,255,255,0.85)"; const tw = Math.min(740, U.measure(tip, 28) + 60); const tipY = szer ? 170 : SY + SH - 86; U.rr(450 - tw / 2, tipY, tw, 58, 29); if (!szer) g.fill();
+      if (!szer) U.text(tip, 450, SY + SH - 56, 28, P.ink, { weight: 800, max: tw - 30 });
       g.restore();
+      if (szer) {                                                // komputer: pasek tytułu i przyciski leżą na scenie, podpowiedź nad przyciskami
+        const cien = g.createLinearGradient(0, 0, 0, 260); cien.addColorStop(0, "rgba(60,25,5,0.5)"); cien.addColorStop(1, "rgba(60,25,5,0)"); g.fillStyle = cien; g.fillRect(SX, 0, SW, 260);
+        naglowek("cBack", TX("KAJUTA"), 360, s); coinsPill();
+        const v = view(), kon = blokStart(850, SY + SH + 172, v.x1 - 60, H - 60, 1.25), py = SY + SH + 44;
+        button("cWardrobe", 50, py, 390, 128, P.lilac, TX("GARDEROBA"), { size: 46, fn: () => open("wardrobe") });
+        button("cDeals", 460, py, 390, 128, P.butter, TX("SKLEPIK"), { size: 46, shine: 3, icon: (x, y) => I.bag(x, y, 40), fn: () => open("deals") });
+        kon();
+        const kt = blokStart(0, 0, v.x0 + 60, H - 150, 1.35), tw2 = U.measure(tip, 28) + 60;
+        g.fillStyle = "rgba(255,255,255,0.92)"; U.rr(0, 0, tw2, 58, 29); g.fill(); U.text(tip, tw2 / 2, 30, 28, P.ink, { weight: 800 });
+        kt(); g.restore(); return;
+      }
       g.strokeStyle = P.outline; g.lineWidth = 6; U.rr(SX, SY, SW, SH, 48); g.stroke();
       button("cWardrobe", 50, SY + SH + 44, 390, 128, P.lilac, TX("GARDEROBA"), { size: 46, fn: () => open("wardrobe") });
       button("cDeals", 460, SY + SH + 44, 390, 128, P.butter, TX("SKLEPIK"), { size: 46, shine: 3, icon: (x, y) => I.bag(x, y, 40), fn: () => open("deals") });
@@ -2960,11 +3198,11 @@
     /* ---------- TROFEA NA PÓŁKACH (21.12) ----------
        Gracz wybiera do 10 zdobytych odznak (kolejność = kolejność stuknięć), „Samo” wraca do automatu (najwyższe stopnie). */
     SCREENS.shelf = (s) => {
-      const g = c(), d = s.data, bl = M.badges(), y = 200, h = 1500;
+      const g = c(), d = s.data, bl = M.badges(), pk = pc(), y = 200, h = pk ? 920 : 1500;
       if (!d.sel) { const sh = M.shelf(); d.sel = sh.ids.filter((id) => (bl.find((b) => b.id === id) || {}).tier > 0); d.auto = !sh.custom; }
-      const end = popup(s, y, h, TX("TROFEA"), P.butter, { rw: 460 });
+      const end = popup(s, y, h, TX("TROFEA"), P.butter, { rw: 460, w: 1540 });
       U.text(TX("Stuknij, żeby postawić na półce"), 450, y + 92, 28, P.ink2, { weight: 800, max: 700 });
-      const cols = 3, tw = 228, gp = 14, th = 170, gx = 450 - (cols * tw + (cols - 1) * gp) / 2, gy = y + 130;
+      const cols = pk ? 6 : 3, tw = 228, gp = 14, th = 170, gx = 450 - (cols * tw + (cols - 1) * gp) / 2, gy = y + 130;
       bl.forEach((b, i) => {
         const x = gx + (i % cols) * (tw + gp), ty = gy + Math.floor(i / cols) * (th + gp), on = d.sel.indexOf(b.id);
         U.tile(x, ty, tw, th, { r: 26, tone: on >= 0 ? P.butter : null, glow: on >= 0 ? "#FFE45C" : null });
@@ -2986,10 +3224,10 @@
       });
       const fy = gy + Math.ceil(bl.length / cols) * (th + gp) + 6;
       U.text(d.auto ? TX("Układa się samo: najlepsze najpierw") : TX("Na półkach") + "  " + d.sel.length + " / " + M.SHELF_MAX, 450, fy + 16, 28, P.ink, { weight: 800, max: 700 });
-      button("shAuto", 96, y + h - 160, 340, 120, P.lilac, TX("SAMO"), { size: 44, fn: () => { M.setShelf(null); toast(TX("Półki układają się same"), TX("Najlepsze trofea najpierw"), "check"); close(s); } });
+      button("shAuto", pk ? 90 : 96, y + h - 160, 340, 120, P.lilac, TX("SAMO"), { size: 44, fn: () => { M.setShelf(null); toast(TX("Półki układają się same"), TX("Najlepsze trofea najpierw"), "check"); close(s); } });
       button("shDone", 464, y + h - 160, 340, 120, P.mint, TX("GOTOWE"), { size: 44, shine: 3, fn: () => { if (!d.auto) M.setShelf(d.sel); close(s); } });
       end();
-      closeBtn(806, y - 4, () => close(s));
+      closeBtn(pk ? 1186 : 806, y - 4, () => close(s));
     };
 
     /* ---------- SKLEPIK W KAJUCIE: OKAZJE DNIA (21.12) ----------
@@ -3057,9 +3295,9 @@
       } else if (d.tab === "okazje") {
         U.text(TX("Okazje dnia: -30%"), 450, CY + 12, 34, onBlue ? "#FFFFFF" : P.ink, onBlue ? { max: 700, stroke: P.outline, sw: 8 } : { weight: 900, max: 700 });
         U.text(FX.newIn(untilMidnight()), 450, CY + 54, 25, onBlue ? "#FFFFFF" : P.ink2, onBlue ? { weight: 800, stroke: P.outline, sw: 6, drop: false } : { weight: 800 });
-        const cw = 720, ch = 300, cx0 = 90;
+        const cw = 720, ch = 300;
         list.forEach((it, i) => {
-          const cy = CY + 92 + i * (ch + 20);
+          const obok = pc() && onBlue, cx0 = obok ? 90 + (i - (list.length - 1) / 2) * 740 : 90, cy = CY + 92 + (obok ? 0 : i * (ch + 20));
           U.tile(cx0, cy, cw, ch, { r: 34, tone: it.owned ? P.mint : null });
           shopPreview(it.cat, it.id, cx0 + 18, cy + 18, 250, ch - 36);
           const rx = cx0 + 302, rw = cx0 + cw - rx - 22;
@@ -3069,7 +3307,7 @@
             const os = String(it.old), ow = U.measure(os, 28);
             I.coin(rx + 14, cy + 136, 13); U.text(os, rx + 36, cy + 137, 28, "rgba(44,53,102,0.5)", { align: "left", weight: 800, drop: false });
             g.strokeStyle = P.peach[1]; g.lineWidth = 4; g.beginPath(); g.moveTo(rx - 4, cy + 140); g.lineTo(rx + 40 + ow, cy + 132); g.stroke();
-            U.pill(rx + ow + 60, cy + 114, 92, 44, P.peach[1], true); U.text("-30%", rx + ow + 106, cy + 137, 24, "#FFFFFF", { drop: false });
+            const zw = Math.max(92, U.measure("-30%", 24) + 24); U.pill(rx + ow + 60, cy + 114, zw, 44, P.peach[1], true); U.text("-30%", rx + ow + 60 + zw / 2, cy + 137, 24, "#FFFFFF", { drop: false });
             button("dl" + i, rx, cy + ch - 112, rw, 96, P.butter, TX("KUP"), { size: 40, price: it.price, shine: 3, shineDelay: i * 0.4, fn: () => shopBuy(it, it) });
           } else shopWear("dl" + i, it.cat, it.id, rx, cy + ch - 112, rw, 96);
         });
@@ -3077,7 +3315,7 @@
       } else {
         /* katalog kategorii: wszystko, co można kupić (z rabatem, jeśli jest dziś w okazjach) */
         const items = M.lookItems(d.tab).filter((it) => it.price > 0).map((it) => Object.assign({ cat: d.tab }, it));
-        const cols = 3, gp = 18, tw = 228, th = items.length > 6 ? 330 : 430, gx = 450 - (cols * tw + (cols - 1) * gp) / 2;
+        const cols = pc() && onBlue ? 5 : 3, gp = 18, tw = 228, th = items.length > 6 && cols === 3 ? 330 : 430, gx = 450 - (cols * tw + (cols - 1) * gp) / 2;
         items.forEach((it, i) => {
           const x = gx + (i % cols) * (tw + gp), ty = CY + Math.floor(i / cols) * (th + gp), deal = list.find((dl) => dl.cat === it.cat && dl.id === it.id && !dl.owned);
           U.tile(x, ty, tw, th, { r: 30, tone: it.sel ? P.butter : it.owned ? P.mint : null });
@@ -3188,8 +3426,9 @@
     /* ---------- OPCJE ---------- */
     SCREENS.settings = (s) => {
       /* wiersze: dźwięk, muzyka, [wibracje, gdy telefon je ma], [prototyp koła, tylko poza aplikacją ze sklepu], język; brakujący wiersz skraca okienko */
-      const nRows = 3 + (A.canVib ? 1 : 0) + (rkJest() ? 1 : 0) + (A.dev ? 2 : 0), cut = (5 - nRows) * 134;
-      const g = c(), inLevel = A.inLevel(), y = 380 + cut / 2, h = 1102 - cut;
+      const wib = A.canVib && !pc(), klaw = pc();                 // komputer: zamiast wibracji ściąga z klawiszami
+      const nRows = 3 + (wib || klaw ? 1 : 0) + (rkJest() ? 1 : 0) + (A.dev ? 2 : 0), cut = (5 - nRows) * 134, dod = A.pomiar() !== null && window.Reklamy && window.Reklamy.privacyRequired() ? 50 : 0;     // dod: trzeci rząd linków na dole
+      const g = c(), inLevel = A.inLevel(), bezLinkow = window.AHOY && window.AHOY.portal ? 60 : 0, y = 380 + cut / 2 + bezLinkow / 2 - dod / 2, h = 1102 - cut - bezLinkow + dod;
       const end = popup(s, y, h, TX("OPCJE"), P.sky, { rw: 400, coins: false });
       const row = (i, name, on, fn) => {
         const ry = y + 120 + i * 134;
@@ -3225,7 +3464,27 @@
       slider(0, TX("Dźwięk"), "sound");
       slider(1, TX("Muzyka"), "music");
       let ri = 2;
-      if (A.canVib) row(ri++, TX("Wibracje"), M.setting("vib"), () => M.setting("vib", !M.setting("vib")));
+      if (klaw) {
+        const ry = y + 120 + ri++ * 134, kl = [["R", TX("od nowa")], ["1 2 3", TX("dopalacze")], ["Esc", TX("wróć")]];
+        U.tile(110, ry, 680, 110, { r: 32 });
+        let f0, sz, luz;
+        const licz = () => {
+          f0 = Math.min(26, 26 * 590 / kl.reduce((q, [a, b]) => q + U.measure(a, 26) + U.measure(b, 26) + 46, 0));
+          sz = kl.map(([a, b]) => [U.measure(a, f0) + 24, b ? U.measure(b, f0) : 0]); luz = (652 - sz.reduce((q, [a, b]) => q + a + b + 10, 0)) / 3;
+        };
+        licz(); if (luz < 22) { kl[2][1] = ""; licz(); }            // małe okno i długie słowa: Esc bez podpisu, reszta czytelna
+        let kx = 124 + luz / 2;
+        kl.forEach(([a, b], i) => {
+          const [ka, kb] = sz[i];
+          g.fillStyle = P.outline; U.rr(kx - 4, ry + 28, ka + 8, 58, 16); g.fill();
+          g.fillStyle = "#C9D9EE"; U.rr(kx, ry + 32, ka, 50, 12); g.fill();
+          g.fillStyle = "#FFFFFF"; U.rr(kx, ry + 32, ka, 42, 12); g.fill();
+          U.text(a, kx + ka / 2, ry + 54, f0, P.ink, { weight: 900, drop: false });
+          if (b) U.text(b, kx + ka + 10, ry + 56, f0, P.ink2, { align: "left", weight: 800 });
+          kx += ka + kb + 10 + luz;
+        });
+      }
+      if (wib) row(ri++, TX("Wibracje"), M.setting("vib"), () => M.setting("vib", !M.setting("vib")));
       if (rkJest()) row(ri++, TX("Mój wynik w rankingu"), RK.zgoda() === true, () => RK.zgoda(RK.zgoda() !== true));
       /* PROTOTYP PRZYPŁYWU (21.12): 10 poziomów z mieliznami, osobny zapis */
       if (A.dev) row(ri++, TX("Prototyp: przypływ"), !!window.PRZYSTAN_PRZYPLYW, () => {
@@ -3262,14 +3521,14 @@
       if (!inLevel) button("reset", 150, by, 600, 92, P.peach, TX(s.data.confirm ? "NA PEWNO? STUKNIJ JESZCZE RAZ" : "USUŃ POSTĘP"),
           { size: 26, fn: () => { if (!s.data.confirm) s.data.confirm = now(); else if (now() - s.data.confirm > 0.8) { M.reset(); A.afterReset(); } } });
       else by -= 134;
-      U.text("Ahoy Rush! " + A.version + (A.dev && A.safeInfo ? " · " + A.safeInfo() : "") + (window.PRZYSTAN_KOLO ? " • " + TX("prototyp koła") : ""), 450, by + 140, 24, P.ink3, { weight: 800 });
+      U.text("Ahoy Rush! " + A.version + (A.dev && A.safeInfo ? " · " + A.safeInfo() : "") + (window.PRZYSTAN_KOLO ? " • " + TX("prototyp koła") : ""), 450, by + (inLevel ? 151 : 140), 24, P.ink3, { weight: 800 });
       /* 5 szybkich stuknięć w wersję włącza/wyłącza licznik klatek (do testów na telefonie) */
       hit("ver", 250, by + 118, 400, 48, () => { const t = now(); s.data.taps = (s.data.tapAt && t - s.data.tapAt < 0.6 ? (s.data.taps || 0) : 0) + 1; s.data.tapAt = t; if (s.data.taps >= 5) { s.data.taps = 0; if (window.__fps) toast(window.__fps() ? "FPS: ON" : "FPS: OFF", "", "check"); } });
-      /* polityka prywatności i regulamin (wymagane w sklepach: link także wewnątrz gry) */
-      {
+      /* polityka prywatności i regulamin (wymagane w sklepach: link także wewnątrz gry); portale z grami nie pozwalają na linki na zewnątrz */
+      if (!bezLinkow) {
         const pl = window.I18N.lang === "pl", base = "https://industriesfatty-spec.github.io/ahoyrush/" + (pl ? "pl/" : "");
         const links = [[TX("Polityka prywatności"), base + (pl ? "polityka-prywatnosci.html" : "privacy.html")], [TX("Regulamin"), base + (pl ? "regulamin.html" : "terms.html")]];
-        const ly = by + 196, w0 = U.measure(links[0][0], 24, 800), w1 = U.measure(links[1][0], 24, 800), gap = 50, x0 = 450 - (w0 + gap + w1) / 2;
+        const ly = by + (inLevel ? 201 : 196), w0 = U.measure(links[0][0], 24, 800), w1 = U.measure(links[1][0], 24, 800), gap = 50, x0 = 450 - (w0 + gap + w1) / 2;
         links.forEach(([label, url], i) => {
           const lw = i ? w1 : w0, lx = i ? x0 + w0 + gap : x0;
           U.text(label, lx + lw / 2, ly, 24, P.sky[2], { weight: 800, drop: false });
@@ -3283,6 +3542,13 @@
           U.text(label, 450, py, 24, P.sky[2], { weight: 800, drop: false });
           g.fillStyle = P.sky[2]; g.fillRect(450 - pw / 2, py + 15, pw, 3);
           hit("adprivacy", 450 - pw / 2 - 10, py - 26, pw + 20, 56, () => window.Reklamy.privacyForm());
+        }
+        /* statystyki gry: zgodę cofa się równie łatwo, jak się ją daje */
+        if (A.pomiar() !== null) {
+          const on = A.pomiar(), label = TX(on ? "Statystyki gry: włączone" : "Statystyki gry: wyłączone"), pw = U.measure(label, 24, 800), py = ly + (window.Reklamy && window.Reklamy.privacyRequired() ? 100 : 50);
+          U.text(label, 450, py, 24, P.sky[2], { weight: 800, drop: false });
+          g.fillStyle = P.sky[2]; g.fillRect(450 - pw / 2, py + 15, pw, 3);
+          hit("pomiar", 450 - pw / 2 - 10, py - 26, pw + 20, 56, () => { if (on) A.pomiarUstaw(false); else open("pomiar"); });
         }
       }
       closeBtn(806, y - 4, () => close(s));
@@ -3323,9 +3589,39 @@
       U.text("+" + rw.coins, 350 - (rw.item ? 60 : 0), y + 553, 40, P.coin[2], { align: "left" });
       if (rw.item) { env.itemIcon(rw.item, 540, y + 548, 0.45); U.text("×1", 590, y + 553, 36, P.ink, { align: "left" }); }
       end();
-      if (!s.flown && since(s) > 0.5) { s.flown = true; fly(330, y + 550, rw.coins); env.sfx.reward(); }
+      if (!s.flown && since(s) > 0.5) { s.flown = true; { const skad = naEkr(330, y + 550); fly(skad[0], skad[1], rw.coins); } env.sfx.reward(); }
       if (since(s) < 0.6) return;
       button("ok", 200, y + 760, 500, 120, P.mint, TX("SUPER!"), { size: 50, fn: () => close(s), shine: 2.5 });
+    };
+
+    /* ---------- ZGODA NA STATYSTYKI (pomiar.js) ----------
+       Oba przyciski tej samej wielkości i bez nagrody za „tak”: zgoda ma być dobrowolna. „Wstecz” nic tu nie robi, trzeba wybrać. */
+    SCREENS.pomiar = (s) => {
+      const g = c(), y = 455, h = 1040, end = popup(s, y, h, TX("POMOŻESZ NAM?"), P.sky, { rw: 560, coins: false });
+      const k = clamp(since(s) / 0.4, 0, 1);
+      g.save(); g.translate(450, y + 170); g.scale(back(k), back(k));
+      /* mały wykres: słupki to poziomy, jeden wyraźnie za niski */
+      U.shadowed(16, 8, "rgba(44,53,102,0.22)", () => { g.fillStyle = "#FFFFFF"; U.rr(-170, -96, 340, 192, 34); g.fill(); }, [["r", -170, -96, 340, 192, 34]]);
+      [118, 108, 96, 40, 34].forEach((v, i) => {
+        const t = clamp(since(s, 0.2 + i * 0.07) / 0.4, 0, 1), hh = v * back(t), x = -136 + i * 58, tone = i === 3 ? P.peach : P.mint;
+        if (hh <= 2) return;
+        g.fillStyle = P.outline; U.rr(x - 4, 68 - hh, 48, hh + 4, 12); g.fill();
+        g.fillStyle = tone[1]; U.rr(x, 72 - hh, 40, hh - 4, 9); g.fill();
+      });
+      g.restore();
+      const w = (t, yy, size, col, lh) => U.wrap(t, 450, yy, 640, size, col, lh);
+      w(TX("Czy możemy liczyć, ile osób gra i na których poziomach gracze odpadają? To nam pomoże poprawić trudne miejsca."), y + 330, 33, P.ink, 43);
+      w(TX("Wysyłamy same liczby: bez imienia, konta i lokalizacji. Zdanie możesz zmienić w Opcjach."), y + 530, 27, P.ink2, 36);
+      {
+        const label = TX("Polityka prywatności"), lw = U.measure(label, 26, 800), ly = y + 656, pl = window.I18N.lang === "pl";
+        U.text(label, 450, ly, 26, P.sky[2], { weight: 800, drop: false });
+        g.fillStyle = P.sky[2]; g.fillRect(450 - lw / 2, ly + 16, lw, 3);
+        hit("pmlink", 450 - lw / 2 - 10, ly - 28, lw + 20, 60, () => A.openUrl("https://industriesfatty-spec.github.io/ahoyrush/" + (pl ? "pl/polityka-prywatnosci.html" : "privacy.html")));
+      }
+      end();
+      if (since(s) < 0.6) return;
+      button("pmtak", 150, y + 714, 600, 112, P.mint, TX("TAK, ZGODA"), { size: 42, fn: () => { A.pomiarUstaw(true); close(s); } });
+      button("pmnie", 150, y + 866, 600, 112, P.sky, TX("NIE, DZIĘKI"), { size: 42, fn: () => { A.pomiarUstaw(false); close(s); } });
     };
 
     /* ---------- NOWY DOPALACZ ---------- */
@@ -3423,8 +3719,8 @@
       backdrop(1.2);
       U.panel(110, 700, 680, 520, { fill: "#2B3157", border: "rgba(255,255,255,0.15)" });
       I.video(450, 840, 60);
-      U.text(A.web ? TX("TU BEZ REKLAM") : TX("TU BĘDZIE REKLAMA"), 450, 960, 44, "#FFFFFF");
-      U.text(A.web ? TX("nagroda i tak jest Twoja") : TX("na razie to tylko próba"), 450, 1018, 26, "#AEB6DA", { weight: 800 });
+      U.text(TX("TU BĘDZIE REKLAMA"), 450, 960, 44, "#FFFFFF");
+      U.text(TX("na razie to tylko próba"), 450, 1018, 26, "#AEB6DA", { weight: 800 });
       g.strokeStyle = "rgba(255,255,255,0.15)"; g.lineWidth = 12; g.beginPath(); g.arc(450, 1120, 50, 0, 7); g.stroke();
       g.strokeStyle = P.butter[1]; g.beginPath(); g.arc(450, 1120, 50, -Math.PI / 2, -Math.PI / 2 + clamp(since(s) / 2, 0, 1) * Math.PI * 2); g.stroke();
       U.text(String(Math.max(0, left)), 450, 1122, 44, "#FFFFFF");
@@ -3433,8 +3729,10 @@
     /* w aplikacji prawdziwa reklama (reklamy.js); nagroda tylko za obejrzenie do końca */
     function ad(done) {
       const R = window.Reklamy;
+      if (window.AHOY && window.AHOY.bezReklam) { setTimeout(done, 0); return; }
       if (!R || !R.native) { open("ad", { done }); return; }
       R.rewarded((r) => {
+        if (r !== "skip") A.pomiarReklama(r === "ok");
         if (r === "ok") done();
         else if (r === "none") toast(TX("Brak reklamy"), TX("Spróbuj za chwilę"), "video");
       });
@@ -3459,6 +3757,7 @@
         const before = hits.length;
         if (i === n - 1) dimScreen = 0;
         SCREENS[s.type](s);
+        if (pcOkno) { pcOkno = false; HT = { dx: 0, dy: 0, k: 1 }; g0.restore(); }
         if (i < n - 1) hits.length = before;                       // dotyk tylko dla ekranu na wierzchu
         else topDimLast = dimScreen;
         if (!frozen && i === n - 2 && topDimLast >= 0.99 && typeof document !== "undefined") {
@@ -3473,6 +3772,15 @@
       drawFlies();
       drawToasts();
       dimLast = dimNow;
+      if (mysz) szukajMyszy();
+    }
+    /* Enter i spacja: główny zielony przycisk ekranu (nigdy zakup ani kasowanie postępu) */
+    function enter() {
+      const s = top();
+      if (!s) return false;
+      if (now() < s.t + 0.35 || s.type === "ad") return true;
+      for (let i = hits.length - 1; i >= 0; i--) if (hits[i].enter) { const h = hits[i]; press(h.x + h.w / 2, h.y + h.h / 2); return true; }
+      return true;
     }
     function press(x, y) {
       const s = top();
@@ -3517,7 +3825,7 @@
 
     /* gra schodzi w tło (iPhone): zapamiętana klatka pod okienkiem powstanie od nowa przy pierwszym rysowaniu */
     function freeMemory() { U.release(); BUZIE = new WeakMap(); freezeKey = ""; if (freezeCv) freezeCv.width = freezeCv.height = 0; }
-    return { freeMemory, tidy: U.tidy, open: (type, data, delay) => (type === "home" ? openHome() : open(type, data, delay)), close, closeAll, top, has, pausing, draw, press, move, release, back: sysBack, covers: () => stack.some((s) => s.type === "home" && now() >= s.t), dimmed: () => dimLast >= 0.99, toast, questToasts, fly, ad, promo, featurePopup,
+    return { freeMemory, tidy: U.tidy, open: (type, data, delay) => (type === "home" ? openHome() : open(type, data, delay)), close, closeAll, top, has, pausing, draw, press, move, release, enter, over: (x, y) => { mysz = x === null ? null : [x, y]; return mysz ? szukajMyszy() : null; }, back: sysBack, covers: () => stack.some((s) => s.type === "home" && now() >= s.t), dimmed: () => dimLast >= 0.99, toast, questToasts, fly, ad, promo, featurePopup,
              setTab, get tab() { return tab; },
              get stack() { return stack; }, get hits() { return hits; }, get ranking() { return RK; } };
   }

@@ -22,6 +22,7 @@
     const m = /[?&#]lang=(en|pl|es)\b/.exec(((root.location && root.location.search) || "") + "#" + hashTags().join("&"));
     if (m) return m[1];
     try { const s = root.localStorage.getItem("przystan_lang"); if (LANGS.includes(s)) return s; } catch (e) { /* bez zapisu */ }
+    if (LANGS.includes(root.AHOY_LANG)) return root.AHOY_LANG;             // język podany przez portal z grami
     const nav = root.navigator || {};
     const first = (nav.languages && nav.languages[0]) || nav.language || "en";
     return /^pl\b/i.test(first) ? "pl" : /^es\b/i.test(first) ? "es" : "en";
@@ -71,7 +72,7 @@
     "Passa": "Streak", "Wygrane z rzędu": "Wins in a row",
     "Twardy rejs": "Rough Seas", "Trudne poziomy": "Hard levels",
     "Wierny port": "Loyal Harbor", "Dni z rzędu": "Days in a row",
-    "Czysta robota": "Clean Sweep", "Wygrane bez dopalaczy": "Wins without boosters",
+    "Czysta robota": "Clean Sweep", "Wygrane bez dopalaczy": "No-booster wins",
     "Mistrz kombo": "Combo Master", "Potrójne kombo": "Triple combos", "Skarbnik": "Treasurer", "Zarobione monety": "Coins earned",
     "Koło fortuny": "Wheel of Fortune", "Zakręcenia kołem": "Wheel spins", "Pracuś": "Hard Worker", "Wykonane zadania": "Tasks done",
     "platyna": "platinum", "diament": "diamond", "WSZYSTKIE ODZNAKI": "ALL BADGES", "ODZNAKI": "BADGES",
@@ -89,6 +90,12 @@
     "rekord passy": "best streak", "pełne łodzie": "full boats", "marynarze": "sailors", 
     "dni z rzędu": "days in a row", "Statystyki": "Stats", "Odznaki": "Badges", " tys.": "k",
     "brąz": "bronze", "srebro": "silver", "złoto": "gold", "komplet!": "complete!",
+    "TO BYŁO DEMO!": "THAT WAS THE DEMO!", "999+ POZIOMÓW": "999+ LEVELS", "Po więcej zajrzyj do:": "For more, play on:", "ZAGRAJ JESZCZE RAZ": "PLAY AGAIN", "CO DALEJ?": "WHAT'S NEXT?",
+    "W pełnej grze czeka 10 portów, skrzynie z nagrodami i szafa pełna czapek, strojów i zwierzaków.": "The full game has 10 harbors, treasure chests and a wardrobe full of hats, outfits and pets.",
+    "POMOŻESZ NAM?": "HELP US OUT?", "TAK, ZGODA": "YES, I AGREE", "Statystyki gry: włączone": "Game statistics: on", "Statystyki gry: wyłączone": "Game statistics: off",
+    "Czy możemy liczyć, ile osób gra i na których poziomach gracze odpadają? To nam pomoże poprawić trudne miejsca.": "May we count how many people play and which levels make them quit? It helps us fix the spots that are too hard.",
+    "Wysyłamy same liczby: bez imienia, konta i lokalizacji. Zdanie możesz zmienić w Opcjach.": "We only send numbers: no name, no account, no location. You can change your mind in Options.",
+    "WKRÓTCE": "COMING SOON", "Pełna gra": "Full game", "Dostępne w pełnej grze": "Available in the full game",
     "TRUDNY ZALICZONY!": "HARD LEVEL CLEARED!", "REJS UDANY!": "SMOOTH SAILING!", "maks. premia!": "max bonus!", "DALEJ": "NEXT",
     "PORT PEŁNY!": "PORT FULL!", "Wszystkie cumy zajęte, a żadna łódź": "All berths are taken and no boat",
     "nie pasuje do marynarzy na kole.": "matches the sailors on the loop.", "nie pasuje do marynarzy z przodu.": "matches the sailors in front.",
@@ -122,7 +129,7 @@
     "Perły": "Pearls", "Przedmioty": "Items", "Szafa": "Wardrobe", "Skórki za perły": "Pearl skins", "Korona, ośmiornica, piracka czapka i inne": "Crown, octopus, pirate hat and more", "PERŁY": "PEARLS", "Perłowe": "Pearl", "Najlepsza": "Best", "Za mało pereł": "Not enough pearls", "Dobierz perły w sklepie": "Get pearls in the shop", "Prototyp: zakup na niby, bez płacenia": "Prototype: pretend purchase, no payment", "Skrót do rzadkich rzeczy z szafy": "A shortcut to rare wardrobe items", "Monety zdobywasz tylko grając": "Coins come only from playing", "Kilka pereł dają finały portów": "Port finals give a few pearls", "Za perły kupisz skórki bez długiego zbierania": "Pearls buy skins without the long grind", "Skrót za perły": "Pearl shortcut", "Za monety też to kupisz, perły są szybsze": "Coins buy these too, pearls are faster",
     "Bandana": "Bandana", "Czapki": "Hats", "Hawajska": "Hawaiian", "Korona": "Crown", "Kot": "Cat", "NA SOBIE": "WEARING", "Ogrodniczki": "Overalls", "Okazje": "Deals", "Ośmiornica": "Octopus", "Pingwin": "Penguin", "Stroje": "Outfits", "Sweter": "Sweater", "Słomkowy": "Straw hat", "ZAŁÓŻ": "WEAR", "Zwierzaki": "Pets",
     /* trofea i sklepik w kajucie (21.12) */
-    "Aport!": "Fetch!", "CAŁA GARDEROBA": "WHOLE WARDROBE", "Gwiazdor": "Star Hunter", "Kolekcjoner": "Collector", "Kupione rzeczy": "Items bought", "MASZ": "OWNED", "Masz już wszystko z szafy!": "You own everything in the wardrobe!", "Na półkach": "On shelves", "Najlepsze trofea najpierw": "Best trophies first", "Okazje dnia: -30%": "Daily deals: -30%", "Otwarte skrzynie": "Chests opened", "Przyniesione piłki": "Balls fetched", "Półki pełne": "Shelves are full", "Półki układają się same": "Shelves arrange themselves", "Rozegrane rejsy": "Voyages played", "SAMO": "AUTO", "SKLEPIK": "SHOP", "Stuknij, żeby postawić na półce": "Tap to put it on a shelf", "TROFEA": "TROPHIES", "Układa się samo: najlepsze najpierw": "Arranged automatically: best first", "Ustaw": "Arrange", "Wilk morski": "Old Salt", "Zdejmij jakieś trofeum": "Take a trophy down first", "Zebrane gwiazdki": "Stars collected", "Łowca skarbów": "Treasure Hunter",
+    "Aport!": "Fetch!", "CAŁA GARDEROBA": "WHOLE WARDROBE", "Gwiazdor": "Star Hunter", "Kolekcjoner": "Collector", "Kupione rzeczy": "Items bought", "MASZ": "OWNED", "Masz już wszystko z szafy!": "You own everything in the wardrobe!", "Na półkach": "On shelves", "Najlepsze trofea najpierw": "Best trophies first", "Okazje dnia: -30%": "Daily deals: -30%", "Otwarte skrzynie": "Chests opened", "Przyniesione piłki": "Balls fetched", "Półki pełne": "Shelves are full", "Półki układają się same": "Shelves arrange themselves", "Rozegrane rejsy": "Voyages played", "SAMO": "AUTO", "SKLEPIK": "SHOP", "od nowa": "restart", "dopalacze": "boosters", "wróć": "back", "Stuknij, żeby postawić na półce": "Tap to put it on a shelf", "TROFEA": "TROPHIES", "Układa się samo: najlepsze najpierw": "Arranged automatically: best first", "Ustaw": "Arrange", "Wilk morski": "Old Salt", "Zdejmij jakieś trofeum": "Take a trophy down first", "Zebrane gwiazdki": "Stars collected", "Łowca skarbów": "Treasure Hunter",
     "Hej, to łaskocze!": "Hey, that tickles!", "Płyniemy dalej?": "Shall we sail on?", "Hi hi, łaskocze!": "Hee hee, that tickles!", "Taniec marynarza!": "Sailor dance!",
     "Dobry zwierzak!": "Good pet!", "Ale rzut!": "What a throw!", "Przeciągnij piłkę i rzuć!": "Drag the ball and throw it!",
     "Załóż zwierzaka w szafie, a przyniesie piłkę": "Pick a pet in the wardrobe and it will fetch the ball",
@@ -133,7 +140,7 @@
     "MENU GŁÓWNE": "MAIN MENU", "NA PEWNO? STUKNIJ JESZCZE RAZ": "SURE? TAP AGAIN", "USUŃ POSTĘP": "RESET PROGRESS", "Zaległe nagrody": "Rewards you missed", "Stuknij jeszcze raz, żeby zacząć od nowa": "Tap again to restart",
     "Przystań • alfa 4 • prototyp koła": "Przystań • alpha 4 • loop prototype", "Przystań • alfa 4": "Przystań • alpha 4", "prototyp koła": "loop prototype",
     "AWANS!": "RANK UP!", "NOWY DOPALACZ!": "NEW BOOSTER!", "WYPRÓBUJ": "TRY IT",
-    "TU BĘDZIE REKLAMA": "AD GOES HERE", "TU BEZ REKLAM": "NO ADS HERE", "nagroda i tak jest Twoja": "the reward is yours anyway", "na razie to tylko próba": "this is only a placeholder for now",
+    "TU BĘDZIE REKLAMA": "AD GOES HERE", "na razie to tylko próba": "this is only a placeholder for now",
     "Język": "Language",
     "Nagroda dnia": "Daily reward", "Zadania dnia": "Daily tasks", "NOWOŚĆ!": "NEW!", "ZOBACZ": "SHOW ME",
     "Wracaj codziennie po prezent. Siódmy dzień to skrzynia.": "Come back every day for a gift. Day seven is a chest.",
@@ -371,6 +378,12 @@
     "rekord passy": "mejor racha", "pełne łodzie": "barcos llenos", "marynarze": "marineros", 
     "dni z rzędu": "días seguidos", "Statystyki": "Estadísticas", "Odznaki": "Insignias", " tys.": " mil",
     "brąz": "bronce", "srebro": "plata", "złoto": "oro", "komplet!": "¡completo!",
+    "TO BYŁO DEMO!": "¡FIN DE LA DEMO!", "999+ POZIOMÓW": "999+ NIVELES", "Po więcej zajrzyj do:": "Para seguir jugando:", "ZAGRAJ JESZCZE RAZ": "JUGAR OTRA VEZ", "CO DALEJ?": "¿Y AHORA?",
+    "W pełnej grze czeka 10 portów, skrzynie z nagrodami i szafa pełna czapek, strojów i zwierzaków.": "El juego completo tiene 10 puertos, cofres del tesoro y un armario lleno de gorros, trajes y mascotas.",
+    "POMOŻESZ NAM?": "¿NOS AYUDAS?", "TAK, ZGODA": "SÍ, ACEPTO", "Statystyki gry: włączone": "Estadísticas del juego: sí", "Statystyki gry: wyłączone": "Estadísticas del juego: no",
+    "Czy możemy liczyć, ile osób gra i na których poziomach gracze odpadają? To nam pomoże poprawić trudne miejsca.": "¿Podemos contar cuánta gente juega y en qué niveles lo deja? Nos ayuda a mejorar las partes demasiado difíciles.",
+    "Wysyłamy same liczby: bez imienia, konta i lokalizacji. Zdanie możesz zmienić w Opcjach.": "Solo enviamos números: sin nombre, cuenta ni ubicación. Puedes cambiar de opinión en Opciones.",
+    "WKRÓTCE": "PRÓXIMAMENTE", "Pełna gra": "Juego completo", "Dostępne w pełnej grze": "Disponible en el juego completo",
     "TRUDNY ZALICZONY!": "¡NIVEL DIFÍCIL SUPERADO!", "REJS UDANY!": "¡VIENTO EN POPA!", "maks. premia!": "¡al máximo!", "DALEJ": "SIGUIENTE",
     "PORT PEŁNY!": "¡PUERTO LLENO!", "Wszystkie cumy zajęte, a żadna łódź": "Todos los amarres están ocupados y ningún barco",
     "nie pasuje do marynarzy na kole.": "coincide con los marineros del círculo.", "nie pasuje do marynarzy z przodu.": "coincide con los marineros de delante.",
@@ -402,7 +415,7 @@
     "Perły": "Perlas", "Przedmioty": "Objetos", "Szafa": "Armario", "Skórki za perły": "Aspectos con perlas", "Korona, ośmiornica, piracka czapka i inne": "Corona, pulpo, sombrero pirata y más", "PERŁY": "PERLAS", "Perłowe": "Perlas", "Najlepsza": "Mejor", "Za mało pereł": "No tienes perlas suficientes", "Dobierz perły w sklepie": "Consigue perlas en la tienda", "Prototyp: zakup na niby, bez płacenia": "Prototipo: compra de mentira, sin pago", "Skrót do rzadkich rzeczy z szafy": "Un atajo a las prendas raras", "Monety zdobywasz tylko grając": "Las monedas solo se ganan jugando", "Kilka pereł dają finały portów": "Las finales de puerto dan algunas perlas", "Za perły kupisz skórki bez długiego zbierania": "Con perlas compras aspectos sin tanto esfuerzo", "Skrót za perły": "Atajo con perlas", "Za monety też to kupisz, perły są szybsze": "También con monedas, con perlas es más rápido",
     "Bandana": "Bandana", "Czapki": "Gorros", "Hawajska": "Hawaiana", "Korona": "Corona", "Kot": "Gato", "NA SOBIE": "PUESTO", "Ogrodniczki": "Peto", "Okazje": "Ofertas", "Ośmiornica": "Pulpo", "Pingwin": "Pingüino", "Stroje": "Ropa", "Sweter": "Jersey", "Słomkowy": "De paja", "ZAŁÓŻ": "PONER", "Zwierzaki": "Mascotas",
     /* trofea i sklepik w kajucie (21.12) */
-    "Aport!": "¡Busca!", "CAŁA GARDEROBA": "TODO EL ARMARIO", "Gwiazdor": "Cazaestrellas", "Kolekcjoner": "Coleccionista", "Kupione rzeczy": "Cosas compradas", "MASZ": "TUYO", "Masz już wszystko z szafy!": "¡Ya tienes todo el armario!", "Na półkach": "En los estantes", "Najlepsze trofea najpierw": "Los mejores trofeos primero", "Okazje dnia: -30%": "Ofertas del día: -30%", "Otwarte skrzynie": "Cofres abiertos", "Przyniesione piłki": "Pelotas traídas", "Półki pełne": "Estantes llenos", "Półki układają się same": "Los estantes se ordenan solos", "Rozegrane rejsy": "Travesías jugadas", "SAMO": "AUTO", "SKLEPIK": "TIENDA", "Stuknij, żeby postawić na półce": "Toca para ponerlo en un estante", "TROFEA": "TROFEOS", "Układa się samo: najlepsze najpierw": "Orden automático: lo mejor primero", "Ustaw": "Ordenar", "Wilk morski": "Lobo de mar", "Zdejmij jakieś trofeum": "Quita antes algún trofeo", "Zebrane gwiazdki": "Estrellas reunidas", "Łowca skarbów": "Cazatesoros",
+    "Aport!": "¡Busca!", "CAŁA GARDEROBA": "TODO EL ARMARIO", "Gwiazdor": "Cazaestrellas", "Kolekcjoner": "Coleccionista", "Kupione rzeczy": "Cosas compradas", "MASZ": "TUYO", "Masz już wszystko z szafy!": "¡Ya tienes todo el armario!", "Na półkach": "En los estantes", "Najlepsze trofea najpierw": "Los mejores trofeos primero", "Okazje dnia: -30%": "Ofertas del día: -30%", "Otwarte skrzynie": "Cofres abiertos", "Przyniesione piłki": "Pelotas traídas", "Półki pełne": "Estantes llenos", "Półki układają się same": "Los estantes se ordenan solos", "Rozegrane rejsy": "Travesías jugadas", "SAMO": "AUTO", "SKLEPIK": "TIENDA", "od nowa": "reiniciar", "dopalacze": "potenciadores", "wróć": "volver", "Stuknij, żeby postawić na półce": "Toca para ponerlo en un estante", "TROFEA": "TROFEOS", "Układa się samo: najlepsze najpierw": "Orden automático: lo mejor primero", "Ustaw": "Ordenar", "Wilk morski": "Lobo de mar", "Zdejmij jakieś trofeum": "Quita antes algún trofeo", "Zebrane gwiazdki": "Estrellas reunidas", "Łowca skarbów": "Cazatesoros",
     "Hej, to łaskocze!": "¡Eh, eso hace cosquillas!", "Płyniemy dalej?": "¿Seguimos navegando?", "Hi hi, łaskocze!": "¡Ji ji, cosquillas!", "Taniec marynarza!": "¡Baile marinero!",
     "Dobry zwierzak!": "¡Buena mascota!", "Ale rzut!": "¡Vaya lanzamiento!", "Przeciągnij piłkę i rzuć!": "¡Arrastra la pelota y lánzala!",
     "Załóż zwierzaka w szafie, a przyniesie piłkę": "Elige una mascota en el armario y te traerá la pelota",
@@ -413,7 +426,7 @@
     "MENU GŁÓWNE": "MENÚ PRINCIPAL", "NA PEWNO? STUKNIJ JESZCZE RAZ": "¿SEGURO? TOCA OTRA VEZ", "USUŃ POSTĘP": "BORRAR PROGRESO", "Zaległe nagrody": "Premios pendientes", "Stuknij jeszcze raz, żeby zacząć od nowa": "Toca otra vez para reiniciar",
     "Przystań • alfa 4 • prototyp koła": "Przystań • alfa 4 • prototipo de círculo", "Przystań • alfa 4": "Przystań • alfa 4", "prototyp koła": "prototipo de círculo",
     "AWANS!": "¡ASCENSO!", "NOWY DOPALACZ!": "¡NUEVO POTENCIADOR!", "WYPRÓBUJ": "PROBAR",
-    "TU BĘDZIE REKLAMA": "AQUÍ IRÁ UN ANUNCIO", "TU BEZ REKLAM": "AQUÍ SIN ANUNCIOS", "nagroda i tak jest Twoja": "la recompensa es tuya igualmente", "na razie to tylko próba": "por ahora es solo una prueba",
+    "TU BĘDZIE REKLAMA": "AQUÍ IRÁ UN ANUNCIO", "na razie to tylko próba": "por ahora es solo una prueba",
     "Język": "Idioma",
     "Nagroda dnia": "Premio diario", "Zadania dnia": "Tareas diarias", "NOWOŚĆ!": "¡NOVEDAD!", "ZOBACZ": "VER",
     "Wracaj codziennie po prezent. Siódmy dzień to skrzynia.": "Vuelve cada día a por un regalo. El séptimo día hay un cofre.",
@@ -589,7 +602,11 @@
   const MAPS = { en: EN, es: ES };
 
   const missing = new Set();
-  function t(s) {
+  /* na komputerze gracz klika, a nie stuka (root.AHOY_MYSZ ustawia game.js) */
+  const naMysz = (v) => typeof v !== "string" ? v : lang === "pl" ? v.replace(/Stuknij/g, "Kliknij").replace(/STUKNIJ/g, "KLIKNIJ")
+    : lang === "es" ? v.replace(/\bToca\b/g, "Pulsa").replace(/\bTOCA\b/g, "PULSA") : v.replace(/\bTap\b/g, "Click").replace(/\bTAP\b/g, "CLICK");
+  const t = (s) => root.AHOY_MYSZ ? naMysz(t0(s)) : t0(s);
+  function t0(s) {
     if (lang === "pl" || s == null || s === "") return s;
     const v = (MAPS[lang] || EN)[s];
     if (v !== undefined) return v;
@@ -598,6 +615,12 @@
   }
   const f = {};
   for (const k of Object.keys(F)) f[k] = (...a) => (F[k][lang] || F[k].en || F[k].pl)(...a);
+  /* demo na stronie studia: to, co odblokowuje się za jego ostatnim poziomem, jest po prostu w pełnej grze */
+  if (root.AHOY_DEMO) {
+    const N = root.AHOY_DEMO.poziomy.length, l0 = f.lvlShort, u0 = f.unlockAt;
+    f.lvlShort = (n) => (n > N ? t("Pełna gra") : l0(n));
+    f.unlockAt = (n) => (n > N ? t("Dostępne w pełnej grze") : u0(n));
+  }
   function set(l) {
     if (!LANGS.includes(l)) return;
     try { root.localStorage.setItem("przystan_lang", l); } catch (e) { /* bez zapisu */ }

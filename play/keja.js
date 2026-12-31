@@ -24,6 +24,31 @@
       g.drawImage(bg, 230, 870, 680, 150, 230, 870, 680, 150);
       g.restore();
     }
+    /* komputer (31.12): keja ciągnie się w bok z odbitych kawałków tła, więc i słupki trzeba tam dorysować.
+       kafle: [{ x, w, sx, odbij }] tak, jak rysuje je ekran główny; malujemy tylko te słupki, przy których ktoś idzie */
+    function postsBoki(kafle) {
+      const bg = pic("dom_tlo"), g = c();
+      if (!bg) return;
+      for (const k of kafle) for (const [l, rr, top, rad, rl, rr2, rt, rb] of POSTS) {
+        const a = Math.max(k.sx, rl), b = Math.min(k.sx + k.w, rr2);
+        if (b <= a) continue;
+        const s = (l + rr) / 2 - k.sx, X = k.odbij ? k.x + k.w - s : k.x + s;
+        if (!walkers.some((p) => p.state !== "poza" && Math.abs(p.x - X) < 110)) continue;
+        g.save();
+        if (k.odbij) { g.translate(k.x + k.w, 0); g.scale(-1, 1); } else g.translate(k.x, 0);
+        g.translate(-k.sx, 0);
+        g.beginPath();
+        g.moveTo(l, 1012); g.lineTo(l, top + rad); g.quadraticCurveTo(l, top, l + rad, top);
+        g.lineTo(rr - rad, top); g.quadraticCurveTo(rr, top, rr, top + rad); g.lineTo(rr, 1012); g.closePath();
+        g.ellipse((rl + rr2) / 2, (rt + rb) / 2, (rr2 - rl) / 2, (rb - rt) / 2, 0, 0, Math.PI * 2);
+        g.clip("nonzero");
+        g.drawImage(bg, a, 870, b - a, 150, a, 870, b - a, 150);
+        g.restore();
+      }
+    }
+    /* odcinek kei widoczny w oknie: telefon 0–900, na komputerze do krawędzi okna */
+    let XL = 0, XR = 900;
+    const ILU = () => Math.max(3, Math.min(9, Math.round((XR - XL) / 270)));
     const CHAIR = 1.5;                               // krzesełko wędkarza większe od modelu, żeby postać nie przykrywała go całego
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     const COLS = ["zielony", "zolty", "rozowy", "pomaranczowy", "czerwony", "niebieski"];   // fioletowy = wędkarz
@@ -94,16 +119,16 @@
     function spawn(p, t, opts) {
       const dir = opts && opts.dir ? opts.dir : (rnd() < 0.5 ? 1 : -1);
       Object.assign(p, {
-        col: opts && opts.col ? opts.col : pick(COLS), face: dir, x: dir > 0 ? -50 - (opts && opts.gap || 0) : 950 + (opts && opts.gap || 0),
+        col: opts && opts.col ? opts.col : pick(COLS), face: dir, x: dir > 0 ? XL - 50 - (opts && opts.gap || 0) : XR + 50 + (opts && opts.gap || 0),
         y: WALK_Y + (rnd() - 0.5) * 6, speed: opts && opts.speed ? opts.speed : 55 + rnd() * 40, walk: rnd() * 6, moving: 1,
-        state: "idzie", until: 0, stopAt: rnd() < 0.35 ? 180 + rnd() * 540 : -1, hop: 0, lean: 0.06, tilt: 0, headDy: 0,
+        state: "idzie", until: 0, stopAt: rnd() < 0.35 ? XL + 180 + rnd() * (XR - XL - 360) : null, hop: 0, lean: 0.06, tilt: 0, headDy: 0,
         mina: "slodkie", front: false, armNear: undefined, armFar: undefined, blink: rnd() * 4, wait: 0,
       });
     }
     function makeWalker(t, i) {
       const p = { u: U_PX * (0.96 + rnd() * 0.08), t: 0 };
       spawn(p, t);
-      p.x = 120 + i * 300; p.face = i % 2 ? -1 : 1;     // na starcie już na kei
+      p.x = XR - XL > 901 ? XL + (XR - XL) * (i + 0.3 + rnd() * 0.4) / ILU() : 120 + i * 300; p.face = i % 2 ? -1 : 1;     // na starcie już na kei
       return p;
     }
     function updateWalker(p, t, dt) {
@@ -121,8 +146,9 @@
       if (p.state === "idzie") {
         p.x += p.face * p.speed * dt * p.moving;
         p.walk += dt * p.speed / 13;
-        if (p.stopAt > 0 && Math.abs(p.x - p.stopAt) < 6) { p.state = "patrzy"; p.until = t + 1.6 + rnd() * 2.2; p.stopAt = -1; }
-        if (p.x < -80 || p.x > 980) { p.state = "poza"; p.until = t + 0.8 + rnd() * 3; }
+        if (p.stopAt !== null && Math.abs(p.x - p.stopAt) < 6) { p.state = "patrzy"; p.until = t + 1.6 + rnd() * 2.2; p.stopAt = null; }
+        /* znika dopiero za krawędzią, do której idzie (kolega z pary startuje dalej za ekranem i od razu wypadał) */
+        if ((p.face > 0 ? p.x > XR + 80 : p.x < XL - 80) || p.x < XL - 260 || p.x > XR + 260) { p.state = "poza"; p.until = t + 0.8 + rnd() * 3; }
       } else if (p.state === "patrzy") {               // przystaje i patrzy na wodę: głowa w dół, kołysze się na piętach
         const a = t - (p.until - 3);
         want.tilt = 0.18 + Math.sin(a * 1.8) * 0.05; want.headDy = 2; want.lean = 0;
@@ -274,19 +300,24 @@
       }
     }
 
-    function draw(t) {
+    function draw(t, boki) {
+      XL = boki ? Math.min(0, boki.xl) : 0; XR = boki ? Math.max(900, boki.xr) : 900;
       const dt = last < 0 ? 0.016 : clamp(t - last, 0, 0.05);
       last = t;
-      if (!walkers) { walkers = [0, 1, 2].map((i) => makeWalker(t, i)); fisher = makeFisher(); pic("dom_ryba"); pic("dom_krzeslo"); }   // wczytaj z góry, przed pierwszym skokiem
+      if (!walkers) { walkers = Array.from({ length: ILU() }, (_, i) => makeWalker(t, i)); fisher = makeFisher(); pic("dom_ryba"); pic("dom_krzeslo"); }   // wczytaj z góry, przed pierwszym skokiem
+      /* zmiana szerokości okna: dochodzą nowi (wchodzą zza krawędzi), a nadmiarowi nie wracają po zejściu z ekranu */
+      while (walkers.length < ILU()) { const p = { u: U_PX * (0.96 + rnd() * 0.08), t: 0 }; spawn(p, t); walkers.push(p); }
+      if (walkers.length > ILU()) { const i = walkers.findIndex((p) => p.state === "poza"); if (i >= 0) walkers.splice(i, 1); }
       for (const p of walkers) updateWalker(p, t, dt);
       updateFisher(fisher, t);
       drawRod(fisher, t);                               // wędka za plecami wędkarza (siedzi tyłem): rączka schowana, kij nad ramieniem
       drawBack(fisher);                                 // wędkarz za ścieżką: przechodnie idą przed nim
       walkers.filter((p) => p.state !== "poza").sort((a, b) => a.y - b.y).forEach(drawSide);
       postsOver();
+      if (boki) postsBoki(boki.kafle);
       fishJump(fisher, t);
     }
-    const api = { draw, react, rybaTeraz: (t) => { if (fisher) fisher.jumpAt = t; } };   // rybaTeraz: do testów
+    const api = { draw, react, rybaTeraz: (t) => { if (fisher) fisher.jumpAt = t; }, get ludzie() { return walkers; }, get zakres() { return [XL, XR]; } };   // do testów
     root.__keja = api;
     return api;
   }

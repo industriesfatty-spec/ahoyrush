@@ -27,6 +27,7 @@
   @keyframes lwPop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   @keyframes lwLot { 50% { transform: translateY(-1.2%) rotate(-1deg); } }
   @media (prefers-reduced-motion: reduce) { #lw * { animation: none !important; } }
+  @media (min-aspect-ratio: 4/5) { #lw::before { content: ""; position: absolute; inset: 0; background: var(--szer) 50% 60% / cover; animation: lwZoom 14s ease-in-out infinite alternate; } #lw .tlo { display: none; } #lw .scena { overflow: visible; } }
 </style>
 </head>
 <body>
@@ -41,6 +42,7 @@
   var el = document.getElementById("lw"), q = location.search + location.hash, d = new Date();
   var sez = /sezon=(\w+)/.exec(q), swieta = sez ? sez[1] === "swieta" : d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
   var suf = swieta ? "_swieta" : "";
+  el.style.setProperty("--szer", "url(assets/pc_ladowanie" + suf + ".webp)");
   el.querySelector(".tlo").src = "assets/lw_tlo" + suf + ".webp";
   el.querySelector(".logo").src = "assets/lw_logo" + suf + ".webp";
   var lang = "en";
@@ -49,12 +51,13 @@
     var tel = (navigator.languages && navigator.languages[0]) || navigator.language || "";
     if (s === "pl" || s === "en" || s === "es") lang = s; else if (/^pl\b/i.test(tel)) lang = "pl"; else if (/^es\b/i.test(tel)) lang = "es";
   } catch (e) {}
-  var napis = el.querySelector(".napis"), wyp = el.querySelector(".wypel"), slowo = lang === "pl" ? "Ładowanie" : lang === "es" ? "Cargando" : "Loading";
+  var napis = el.querySelector(".napis"), wyp = el.querySelector(".wypel"), SLOWA = { pl: "Ładowanie", es: "Cargando", en: "Loading" };
   var cel = 0, pokaz = 0, start = Date.now();
   var t = setInterval(function () {
     cel = Math.max(cel, 0.35 * (1 - Math.exp(-(Date.now() - start) / 900)));
     pokaz += (cel - pokaz) * 0.3; wyp.style.width = Math.max(4, pokaz * 100) + "%";
-    napis.textContent = slowo + "...".slice(0, 1 + (Math.floor((Date.now() - start) / 400) % 3));
+    /* portal z grami podaje język dopiero po starcie swojego SDK */
+    napis.textContent = SLOWA[window.AHOY_LANG || (window.AHOY_PORTAL ? "en" : lang)] + "...".slice(0, 1 + (Math.floor((Date.now() - start) / 400) % 3));
   }, 50);
   window.Ladowanie = {
     krok: function (gotowe, wszystkie) { cel = Math.max(cel, 0.35 + 0.65 * gotowe / wszystkie); },
@@ -88,6 +91,7 @@
 <script src="meta.js"></script>
 <script src="ui.js"></script>
 <script src="reklamy.js"></script>
+<script src="pomiar.js"></script>
 <script src="swiaty.js"></script>
 <script src="assets/mapa_statek.js"></script>
 <script src="mapa_rejsu.js"></script>

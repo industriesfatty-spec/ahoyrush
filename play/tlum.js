@@ -38,8 +38,9 @@
 
   let SE = 0.866, ROW = 4, clamp;
   let state = null, map = null, Q = [], piers = null, pierCanvas = null, now = 0;
-  let xmap = (x) => x, pierX0 = 0, pierW = 900;
-  function setSpread(fn, x0, x1) {
+  let xmap = (x) => x, pierX0 = 0, pierW = 900, wysoki = false;      // wysoki: komputer, pomost stoi wyżej nad wodą (grubsze belki, dłuższe pale, dalszy cień)
+  function setSpread(fn, x0, x1, hi) {
+    wysoki = !!hi;
     xmap = fn || ((x) => x);
     pierX0 = x0 || 0;
     pierW = Math.max(900, Math.ceil((x1 || 900) - pierX0));
@@ -951,6 +952,7 @@
     c.fill();
   }
   function buildPiers() {
+    const hi = wysoki, dolP = hi ? 20 : 0;
     /* kolejność ważności przy złączach: wspólny pas i wyjście z miksera rysują deski nad torami */
     const all = [];
     /* tory bez wspólnego pasa przy mikserze rysujemy w wersji przedłużonej do środka krążka (q.draw) */
@@ -970,8 +972,8 @@
     /* cień na wodzie */
     c.save();
     c.filter = "blur(7px)";
-    c.fillStyle = "rgba(10,70,110,0.30)";
-    polys.forEach((p) => fillPoly(c, p, 20));
+    c.fillStyle = hi ? "rgba(6,60,110,0.42)" : "rgba(10,70,110,0.30)";
+    polys.forEach((p) => fillPoly(c, p, hi ? 44 : 20));
     discs.forEach((d) => { c.beginPath(); c.ellipse(d.cx, d.cy + 20, d.r + 12, (d.r + 12) * SE, 0, 0, 7); c.fill(); });
     c.restore();
     /* pale pod pomostem: ciemne słupki wchodzące w wodę, z jasnym kręgiem fali */
@@ -981,19 +983,19 @@
           const p = off(at(g, d), side * ((g.half || HALF) - 10));
           if (inOther(p[0], p[1], g, -6) || inDisc(p[0], p[1], 10) || p[1] > 728 || p[1] < -20) continue;
           c.fillStyle = "rgba(255,255,255,0.35)";
-          c.beginPath(); c.ellipse(p[0], p[1] + 27, 13, 5, 0, 0, 7); c.fill();
+          c.beginPath(); c.ellipse(p[0], p[1] + 27 + dolP, hi ? 16 : 13, hi ? 6 : 5, 0, 0, 7); c.fill();
           c.fillStyle = "#7A5636";
-          c.fillRect(p[0] - 5, p[1] + 6, 10, 22);
+          c.fillRect(p[0] - (hi ? 7 : 5), p[1] + 6, hi ? 14 : 10, 22 + dolP);
           c.fillStyle = "#94704A";
-          c.fillRect(p[0] - 5, p[1] + 6, 4, 22);
+          c.fillRect(p[0] - (hi ? 7 : 5), p[1] + 6, hi ? 5 : 4, 22 + dolP);
         }
       }
     });
     /* grubość pomostu */
-    c.fillStyle = "#C2A27A";
+    if (hi) { c.fillStyle = "#8A5A34"; polys.forEach((p, i) => fillPoly(c, p, all[i].flat ? 11 : 23)); c.fillStyle = "#B97C4C"; polys.forEach((p, i) => fillPoly(c, p, all[i].flat ? 10 : 19)); }
+    c.fillStyle = hi ? "#D29A66" : "#C2A27A";
     polys.forEach((p) => fillPoly(c, p, 9));
-    c.fillStyle = "#A9875C";
-    polys.forEach((p) => fillPoly(c, p, 12));
+    if (!hi) { c.fillStyle = "#A9875C"; polys.forEach((p) => fillPoly(c, p, 12)); }
     /* deski: pasy w dwóch odcieniach, na złączach rysuje tylko ważniejszy pomost (bez krzyżowania) */
     c.fillStyle = "#F6ECDA";
     polys.forEach((p) => fillPoly(c, p, 0));

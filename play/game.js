@@ -144,6 +144,7 @@
   let LOOK = SEASON === "swieta" ? "zima" : "zatoka";
   function lookFor(n, ch) {
     if (LOOK_URL) return LOOK_URL;
+    if (DEMO) return demoPoz(n).look;
     if (TIDE) return "rybacy";
     if (ch || KOLO) return SEASON === "swieta" ? "zima" : "zatoka";
     return PORT_LOOK[G.portOf(n).i % PORT_LOOK.length];
@@ -159,7 +160,8 @@
   T.init({ SE, ROW: G.ROW });
   const BOARD_S = (G.SCALE * PPU) / A.ppu;
   const SAILOR_S = (PPU / L.ppu) * 1.55;
-  const BERTH_Y = 876, LANE_TOP = 1013, LANE_BOTTOM = 1775, LANE_L = 8, LANE_R = 892;
+  const LANE_BOTTOM = 1775, LANE_L = 8, LANE_R = 892;
+  let BERTH_Y = 876, LANE_TOP = 1013;                       // na komputerze cumy to zatoczki w murze, więc łodzie stoją niżej (resize)
   const BTN = {
     restart: { x: 62, y: 62, r: 44 }, sound: { x: 838, y: 62, r: 44 },
     tow: { x: 290, y: 1840, r: 62 }, berth: { x: 610, y: 1840, r: 62 }, hint: { x: 450, y: 1840, r: 62 },
@@ -187,7 +189,7 @@
     const g = Math.max(0, css * k - offY) / scale;            // ile jednostek gry od góry zasłania pasek/wyspa
     /* wyspa (duże g): naklejka 20 jednostek pod linią, bo ten obszar ma własny zapas; zwykły pasek statusu (iPad, iPhone SE):
        przyciski zaczynają się tuż pod nim */
-    hudY = Math.max(0, Math.round(g - (g > 80 ? 42 : 14)));
+    hudY = pcView() ? 0 : Math.max(0, Math.round(g - (g > 80 ? 42 : 14)));
   }
   /* iOS podaje margines dopiero po chwili, a zmiana nie zawsze wywołuje resize: sprawdzamy co pół sekundy */
   setInterval(() => { if (!(scale > 0)) return; const was = hudY; measureSafe(); if (hudY !== was) placeButtons(); }, 500);
@@ -196,6 +198,11 @@
     BTN.restart.y = BTN.sound.y = 62 + hudY;
     BTN.restart.x = spreadX(hudY ? 70 : 62); BTN.sound.x = spreadX(hudY ? 830 : 838);
     BTN.tow.x = spreadX(hintOn() ? 240 : 290); BTN.berth.x = spreadX(hintOn() ? 660 : 610); BTN.hint.x = spreadX(450);
+    BTN.tow.y = BTN.berth.y = BTN.hint.y = 1840;                // okno zwężone w trakcie gry: wracają na dół, a nie zostają na planszy
+    if (pcView()) {
+      const bx = viewX1() - 215; BTN.tow.x = BTN.hint.x = BTN.berth.x = bx; BTN.tow.y = PC.y0 + 385; BTN.berth.y = PC.y0 + 725; BTN.hint.y = PC.y0 + 1065;
+      BTN.restart.x = bx - 72; BTN.sound.x = bx + 72; BTN.restart.y = BTN.sound.y = PC.y0 + 112;
+    }
   }
 
   const sx = (x) => W / 2 + x * PPU;
@@ -210,15 +217,92 @@
   let now = 0, last = 0, fullSince = 0, scale = 1, offX = 0, offY = 0, started = false;
   /* iPad w pionie (ok. 0,62–0,85) dostaje pełną szerokość: plansza zostaje w tej samej skali pionowej,
      a cumy, łodzie i pomosty rozsuwają się na boki bez rozciągania sprite'ów. Telefon i pulpit bez zmian. */
+  /* komputer (30.12): szerokie okno ma własny widok, jedna plansza na całe okno; tylko w wersji przeglądarkowej (?waski wyłącza) */
+  const SZEROKO = !!window.AHOY_WEB && !/[?&]waski\b/.test(location.search), SPREAD_MAX = 1500, SPREAD_PC = 1220;
+  if (SZEROKO && window.matchMedia && window.matchMedia("(pointer: fine)").matches) window.AHOY_MYSZ = true;      // „Kliknij” zamiast „Stuknij”
   const tabletView = () => {
     const a = canvas.width / Math.max(1, canvas.height);
-    return a > 0.62 && a <= 0.85;
+    return a > 0.62 && (a <= 0.85 || SZEROKO);
   };
+  /* próba wyglądu na komputer: kamera bliżej (widać y0..y0+h planszy), własne tło, panele po bokach */
+  const PC = { y0: 135, h: 1680, seg: [[0, 0.360, 135, 730], [0.360, 0.565, 730, 960], [0.565, 0.636, 960, 1014], [0.636, 1, 1014, 1815]] };
+  /* każdy port ma na komputerze własne tło (ta sama linia brzegu i nabrzeża); następny świat dociąga się w tle */
+  const pcTla = {};
+  let pcImg = null, pcJuz = "";
+  function pcTlo(look) {
+    if (!SZEROKO) return null;
+    const n = SW.LIST[look] ? (look === "laguna" ? "koral" : look) : "zatoka";
+    let im = pcTla[n];
+    if (!im) {
+      im = pcTla[n] = new Image();
+      im.onload = () => { if (pcImg === im) { pcOdswiez(); if (started) buildBase(); } };
+      im.src = "assets/pc_" + n + ".webp";
+    }
+    return im;
+  }
+  function pcOdswiez() { baseKey = ""; for (const k in tileCache) delete tileCache[k]; }
+  function pcSwiat() {
+    if (!SZEROKO) return;
+    if (pcJuz !== LOOK) { pcJuz = LOOK; pcImg = pcTlo(LOOK); pcOdswiez(); }
+    const nast = lookFor(level + 1); if (nast !== LOOK) pcTlo(nast);
+  }
+  /* zarys wody na tle (ułamki obrazka): efekty świata nie wychodzą na plażę ani na domy */
+  const PC_WODA = [[[0.205, 0], [0.195, 0.09], [0.193, 0.15], [0.215, 0.22], [0.245, 0.3], [0.262, 0.36], [0.765, 0.36], [0.745, 0.28], [0.735, 0.2], [0.735, 0.13], [0.745, 0.06], [0.735, 0]],
+                   [[0.25, 0.64], [0.225, 0.73], [0.2, 0.81], [0.155, 0.9], [0.135, 1], [0.912, 1], [0.9, 0.92], [0.862, 0.81], [0.832, 0.72], [0.822, 0.64]]];
+  function pcWoda(fn) {
+    if (!pcView()) { fn(); return; }
+    const x0 = viewX0(), w = viewX1() - x0, Y = (v) => { const q = PC.seg.find((e) => v <= e[1]) || PC.seg[3]; return q[2] + (v - q[0]) / (q[1] - q[0]) * (q[3] - q[2]); };
+    ctx.save(); ctx.beginPath();
+    for (const p of PC_WODA) { p.forEach(([a, b], i) => (i ? ctx.lineTo(x0 + a * w, Y(b)) : ctx.moveTo(x0 + a * w, Y(b)))); ctx.closePath(); }
+    ctx.clip(); fn(); ctx.restore();
+  }
+  function paintPc(g) {
+    if (!pcImg || !pcImg.naturalWidth) return;
+    const iw = pcImg.naturalWidth, ih = pcImg.naturalHeight, x0 = viewX0(), w = viewX1() - x0;
+    const seg = PC.seg;
+    g.setTransform(scale, 0, 0, scale, offX, offY);
+    for (const [a, b, ya, yb] of seg) g.drawImage(pcImg, 0, a * ih, iw, (b - a) * ih, x0, ya - 0.5, w, yb - ya + 1);
+  }
+  /* komputer: lampa latarni żyje: poświata, a w nocy, na fiordzie i we mgle obraca się snop światła */
+  function pcLatarnia() {
+    const moc = { noc: 0.75, fiord: 0.45, mgla: 0.5 }[LOOK]; if (!moc) return;
+    const x = viewX0() + 0.071 * (viewX1() - viewX0()), y = PC.seg[0][2] + 0.17 / 0.36 * (PC.seg[0][3] - PC.seg[0][2]);
+    ctx.save(); ctx.globalAlpha = moc; Sw.snop(x, y, moc); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = moc * (0.8 + 0.1 * Math.sin(now * 2.3));
+    U.glowS(x, y, 90, "rgba(255,206,110,0.9)", "rgba(255,150,40,0)"); ctx.restore();
+  }
+  function pcPanel(x, y, w, h, r) {
+    ctx.save();
+    ctx.fillStyle = "rgba(16,28,84,0.28)"; U.rr(x + 2, y + 20, w - 4, h, r); ctx.fill();
+    ctx.fillStyle = U.P.ink; U.rr(x - 8, y - 8, w + 16, h + 20, r + 8); ctx.fill();
+    ctx.fillStyle = "#1FA3EE"; U.rr(x, y, w, h + 4, r); ctx.fill();
+    ctx.fillStyle = U.vgrad(y, y + h, "#F4FBFF", "#CDEBFF"); U.rr(x + 8, y + 8, w - 16, h - 16, r - 8); ctx.fill();
+    ctx.restore();
+  }
+  const pcMid = () => pcView() ? viewX0() + 250 : spreadX(450);
+  const pcBig = (b, k) => { if (!pcView()) return; if (k) { ctx.save(); ctx.translate(b.x, b.y); k *= 1 + 0.06 * (b.hov || 0); ctx.scale(k, k); ctx.translate(-b.x, -b.y); } else ctx.restore(); };
+  /* komputer: pasek z podpowiedzią większy i na dole okna, a nie na ujściach zatoczek */
+  const pcPas = (on, y) => {
+    if (!pcView()) return;
+    if (!on) { ctx.restore(); return; }
+    const lewo = berthX(state.berths.length - 1) + 80, prawo = BTN.tow.x - 185, k = Math.min(1.2, (prawo - lewo) / 620);      // wolny kawałek nabrzeża na prawo od cum
+    ctx.save();
+    if (!y && k > 0.72) { ctx.translate((lewo + prawo) / 2, 868); ctx.scale(k, k); } else if (y) { ctx.translate(450, 1090); ctx.scale(1.15, 1.15); } else { ctx.translate(450, PC.y0 + PC.h - 80); ctx.scale(1.5, 1.5); }
+    ctx.translate(-450, -(y || 1025));
+  };
+  const pcView = () => SZEROKO && canvas.width / Math.max(1, canvas.height) > 1.18;      // węższe okno dostaje układ z iPada, bo panel z dopalaczami nachodziłby na cumy
   const bleedView = () => tabletView();
   const pillarView = () => offX > 1 && !tabletView();
   const wideView = () => bleedView();
   const viewX0 = () => -offX / scale, viewX1 = () => (canvas.width - offX) / scale;
-  const spreadX = (x) => tabletView() ? viewX0() + (x / 900) * (viewX1() - viewX0()) : x;
+  const spreadX = (x) => tabletView() ? 450 + (x - 450) * Math.min(pcView() ? SPREAD_PC : SPREAD_MAX, viewX1() - viewX0()) / 900 : x;
+  /* komputer: pomost, który wchodzi z boku, ciągnie się aż do krawędzi okna */
+  const pierX = (x) => !pcView() ? spreadX(x) : x <= 0 ? -460 : x >= 900 ? 1330 : spreadX(x);
+  /* pachołki na nabrzeżu: na komputerze ten sam odstęp idzie dalej, do obu krawędzi okna */
+  const postsWide = (ps) => {
+    const out = ps.map(spreadX); if (!pcView()) return out;
+    const d = out[1] - out[0]; while (out[0] > viewX0()) out.unshift(out[0] - d); while (out[out.length - 1] < viewX1()) out.push(out[out.length - 1] + d);
+    return out;
+  };
   let bleedCv = null;
   function extendPlaySides(g) {
     if (!bleedView()) return;
@@ -287,13 +371,13 @@
     let had = true; try { had = !!(localStorage.getItem(KEY) || localStorage.getItem(COPY)); } catch (e) { /* brak dostępu */ }
     let timer = 0, copied = 0, known = had;
     const good = (x) => x && typeof x === "object" && Number.isFinite(x.maxLevel) && Number.isFinite(x.coins);
-    const OTHER = ["przystan_lang", "przystan_arena"], REST = KEY + "_inne";        // wybory gracza poza zapisem gry
+    const OTHER = ["przystan_lang", "przystan_arena", "przystan_pomiar"], REST = KEY + "_inne";        // wybory gracza poza zapisem gry
     const flush = () => {
       timer = 0;
       if (!pref || !known) return;                    // nie nadpisujemy lustra, dopóki nie wiemy, co w nim jest
       try {
         const v = localStorage.getItem(KEY); if (!v) return;
-        const o = {}; for (const k of OTHER) { const x = localStorage.getItem(k); if (x !== null) o[k] = x; }
+        const o = {}; for (const k of OTHER) { const x = localStorage.getItem(k); if (x !== null) o[k] = k === "przystan_pomiar" ? window.Pomiar.doKopii(x) : x; }
         pref.set({ key: REST, value: JSON.stringify(o) }).catch(() => {}).then(() => pref.set({ key: KEY, value: v })).catch(() => {});
       } catch (e) { /* bez lustra */ }
     };
@@ -311,6 +395,7 @@
       },
       reset(v) { store.set(COPY, v); flush(); },
       flush: () => { if (timer) { clearTimeout(timer); flush(); } },
+      teraz: () => { clearTimeout(timer); flush(); },
       /* w telefonie nie ma ani zapisu, ani kopii (wyczyszczone dane przeglądarki): bierzemy lustro, zanim gra ruszy */
       restore(done) {
         if (!pref || had) { known = true; if (pref) setTimeout(flush, 4000); done(); return; }        // lustro powstaje przy każdym starcie: na Androidzie czeka na nie osobny profil (GameWebView.java)
@@ -339,7 +424,18 @@
   const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   /* wersja na strony i portale z grami (app/kopiuj_web.js wpisuje AHOY_WEB do index.html): jak w sklepie, bez prototypów i narzędzi testowych */
   const WEB = !!window.AHOY_WEB, DEV = !NATIVE && !WEB;
-  window.AHOY = { version: VERSION, native: NATIVE, web: WEB };
+  /* DEMO na stronę studia (30.12, Rafał: „po 5 lvl i for more play on”): kilka wybranych poziomów kampanii, każdy w innym świecie, a po ostatnim
+     okienko ze sklepami. Listę i linki wpisuje app/kopiuj_web.js --demo z app/demo.json; osobny zapis (_demo), żeby nie ruszać pełnej wersji pod tym samym adresem */
+  const DEMO = (WEB && window.AHOY_DEMO) || null, DEMO_N = DEMO ? DEMO.poziomy.length : 0;
+  const demoPoz = (n) => DEMO.poziomy[Math.max(1, Math.min(DEMO_N, n)) - 1];
+  const demoKoniec = () => !!DEMO && META.level > DEMO_N;
+  const specOf = (n) => G.levelSpec(DEMO ? demoPoz(n).n : n);
+  window.AHOY = { version: VERSION, native: NATIVE, web: WEB, portal: (WEB && window.AHOY_PORTAL) || null,
+    /* wersja przeglądarkowa bez reklam (link, próbny start na portalu): nagroda od razu, a zamiast klapsa filmowego ikona prezentu */
+    bezReklam: WEB && !(window.Reklamy && window.Reklamy.native),
+    /* portal (app/portale): czy gracz właśnie układa poziom, i cisza na żądanie strony, ważniejsza niż opcje gry */
+    wGrze: () => started && !!state && !won && !lost && !E.stack.length && !adBusy(),
+    cisza: (v) => { mute = !!v; if (outBus) outBus.gain.value = mute ? 0 : 1; } };
   const KOLO = false;      // od 21.12 cała kampania jest na kole; dawny osobny tryb prototypu nie jest już potrzebny
   window.PRZYSTAN_KOLO = KOLO;
   /* PROTOTYP PRZYPŁYWU (?przyplyw albo przełącznik w opcjach, 21.12): 10 osobnych poziomów z mieliznami, osobny zapis (_przyplyw) */
@@ -356,23 +452,29 @@
   const oldLoop = store.get(window.Meta.KEY + "_kolo", null);
   const META = window.Meta.create({
     storage: TIDE ? { get: (k) => { const v = store.get(k + "_przyplyw", null); if (v != null) return v; const o = store.get(k, null); return o && typeof o === "object" ? Object.assign({}, o, { maxLevel: 1 }) : o; }, set: (k, v) => store.set(k + "_przyplyw", v) }
+           : DEMO ? { get: (k) => store.get(k + "_demo", null), set: (k, v) => store.set(k + "_demo", v) }
            : PERLY ? { get: (k) => { const v = store.get(k + "_perly", null); return v != null ? v : store.get(k, null); }, set: (k, v) => store.set(k + "_perly", v) }
                    : { get: () => Mirror.load(), set: (k, v) => Mirror.save(v) },
     pearls: PERLY,
-    legacy: { max: TIDE ? null : store.get("przystan_max", null), sound: store.get("przystan_dzwiek", null) },
+    legacy: { max: TIDE || DEMO ? null : store.get("przystan_max", null), sound: store.get("przystan_dzwiek", null) },
     mode: KOLO ? "loop" : "classic",
     loopLegacy: oldLoop && Number.isFinite(oldLoop.maxLevel) ? oldLoop.maxLevel : 0,
   });
 
+  /* pomiar graczy (pomiar.js): same liczniki i tylko za zgodą gracza; domyślnie wyłączony (pusty adres) */
+  const PM = window.Pomiar.wGrze(VERSION, !DEMO && !TIDE && !PERLY && !KOLO);
+
   /* ---------- dźwięk: nagrane efekty, muzyka i szum portu z plików (assets/dzwieki); syntezator tylko na czas wczytywania ---------- */
   let ac = null, sfxBus = null, musicBus = null, ambBus = null, musicOn = true, soundVol = 1, musicVol = 1;
   const MUSIC_VOL = 0.3, AMB_VOL = 0.16;
+  let outBus = null, mute = false;
   let loaded = false, loops = [], deadSince = 0, loopsStale = false, duckUntil = 0, coinAt = 0;
   function makeCtx() {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return null;
     ac = new C();
-    const bus = (v) => { const g = ac.createGain(); g.gain.value = v; g.connect(ac.destination); return g; };
+    outBus = ac.createGain(); outBus.gain.value = mute ? 0 : 1; outBus.connect(ac.destination);
+    const bus = (v) => { const g = ac.createGain(); g.gain.value = v; g.connect(outBus); return g; };
     sfxBus = bus(soundOn ? soundVol : 0); musicBus = bus(0); ambBus = bus(0);
     loops = []; loopsStale = false; duckUntil = 0; coinAt = 0;
     for (const k in loopT0) delete loopT0[k];             // nowy kontekst liczy czas od zera
@@ -638,8 +740,8 @@
     /* podejścia do tego samego poziomu (gwiazdka za wygraną w pierwszym) */
     const tk = challenge ? "c" + chKey : "" + level;
     tries = tk === triedKey ? tries + (state && state.sent > 0 ? 1 : 0) : 0; triedKey = tk;
-    spec = challenge ? G.challengeSpec(META.dzienNr(chKey)) : KOLO ? G.koloSpec(level) : TIDE ? G.tideSpec(level) : G.levelSpec(level);
-    LOOK = lookFor(level, challenge);
+    spec = challenge ? G.challengeSpec(META.dzienNr(chKey)) : KOLO ? G.koloSpec(level) : TIDE ? G.tideSpec(level) : specOf(level);
+    LOOK = lookFor(level, challenge); pcSwiat();
     state = G.create(G.generate(spec));
     fit(state.boats);
     views = state.boats.map((b) => ({
@@ -660,9 +762,9 @@
     lost = false;
     restartAt = -9;
     intro = null;
-    T.setSpread(tabletView() ? spreadX : null, tabletView() ? viewX0() : 0, tabletView() ? viewX1() : 900);
+    T.setSpread(tabletView() ? pierX : null, tabletView() ? viewX0() : 0, tabletView() ? viewX1() : 900, pcView());
     T.load(state, G.mapOf(state.level.map));
-    decor = placeDecor().concat(placeIce());
+    decor = pcView() ? [] : placeDecor().concat(placeIce());
     tideK = 0; tideSeen = 0; tideAt = -9;
     combo = 0;
     fullSince = 0;
@@ -677,15 +779,17 @@
       META.dzienStart();
       return;
     }
-    intro = { t: now + 0.25, title: spec.super ? F.superLevel(level) : spec.hard ? F.hardLevel(level) : tr("POZIOM") + " " + level, name: tr(G.mapOf(state.level.map).name),
-              tip: tr((KOLO ? KOLO_TIPS[level] : TIDE ? TIDE_TIPS[level] : TIPS[level]) || ""), hard: spec.hard };
+    intro = { t: now + 0.25, title: spec.super ? F.superLevel(level) : spec.hard ? F.hardLevel(level) : tr("POZIOM") + " " + level + (DEMO ? " / " + DEMO_N : ""), name: tr(G.mapOf(state.level.map).name),
+              tip: tr((KOLO ? KOLO_TIPS[level] : TIDE ? TIDE_TIPS[level] : TIPS[DEMO ? demoPoz(level).tip : level]) || ""), hard: spec.hard };
     /* pierwszy poziom nowego portu: duże powitanie z nazwą i widokiem świata */
-    const port = KOLO || TIDE ? null : G.portOf(level);
+    const port = KOLO || TIDE || DEMO ? null : G.portOf(level);
     if (port && port.i > 0 && port.from === level) { intro.port = port; intro.look = LOOK; sfx.horn(); }
     META.startLevel();
     if (TIDE) return;
+    PM.poziom(level);
     const u = META.checkUnlock(level);
     if (u) E.open("unlock", u, 0.3);
+    else if (PM.pytac && level >= 2) E.open("pomiar", {}, 0.4);      // pytanie o statystyki: raz, zaraz po pierwszym wygranym poziomie; „Nowość” poczeka na następną okazję
     else E.featurePopup(0.4);                         // nowa funkcja (nagroda dnia, zadania, wyzwanie): krótka informacja
   }
 
@@ -707,8 +811,8 @@
     fy = (y0 + y1) / 2;
     /* prototyp koła: duży parking mieści się, bo łodzie są mniejsze (zoom poniżej 1) */
     const tut = level === 1 && !challenge;
-    waterCY = tut ? 1352 : 1398;
-    zoom = clamp(Math.min(850 / (x1 - x0), (tut ? 590 : 690) / (y1 - y0)), spec && spec.kolo ? 0.55 : 1, 1.6);
+    waterCY = pcView() ? 1424 : tut ? 1352 : 1398;
+    zoom = clamp(Math.min(850 / (x1 - x0), (tut ? 590 : pcView() ? 640 : 690) / (y1 - y0)), spec && spec.kolo ? 0.55 : 1, 1.6);
   }
 
   const berthX = (i) => spreadX(P.berths[i]);
@@ -758,7 +862,7 @@
       pts.push([v.x, LANE_BOTTOM], [side, LANE_BOTTOM], [side, LANE_TOP]);
     }
     pts.push([bx, LANE_TOP], [bx, BERTH_Y - 20]);          // 20 px za cumę: łódź się cofnie sprężyną
-    const p = smoothPath(pts, 90);
+    const p = smoothPath(pts, pcView() ? 74 : 90);
     p.dur = clamp(p.total / 1750, 0.42, 1.0);
     return p;
   }
@@ -767,6 +871,8 @@
     v.mode = "toBerth";
     v.path = route(v, berth);
     v.t0 = now + 0.09;
+    /* komputer: do zatoczki wpływa się dopiero, gdy poprzednia łódź z niej wyszła (najwyżej ok. pół sekundy) */
+    if (pcView()) for (const w of views) if (w !== v && w.mode === "full" && !w.turned && Math.abs(w.x - berthX(berth)) < 30) v.t0 = Math.max(v.t0, w.t0 + 0.55 - 0.6 * v.path.dur);
     v.squash = now;
     v.s0 = v.s;
     sfx.pop();
@@ -902,10 +1008,10 @@
     const q = Math.max(0, (k - life + 0.4) / 0.4), out = q * q, s = (k < 0.3 ? back(k / 0.3) : 1) * (1 - 0.45 * out), P = U.P, tone = intro.challenge ? P.lilac : intro.hard ? P.peach : P.sky;
     ctx.save();
     ctx.globalAlpha = Math.max(0, a);
-    if (intro.challenge && k < 1.4) { ctx.fillStyle = "rgba(110,80,220," + 0.28 * (1 - k / 1.4) + ")"; ctx.fillRect(-500, -500, W + 1000, H + 1000); }
-    if (intro.hard && k < 1.2) { ctx.fillStyle = "rgba(255,120,90," + 0.18 * (1 - k / 1.2) + ")"; ctx.fillRect(-500, -500, W + 1000, H + 1000); }
-    ctx.translate(spreadX(450), hudY + 204 - 84 * out);
-    ctx.scale(s, s);
+    if (intro.challenge && k < 1.4) { ctx.fillStyle = "rgba(110,80,220," + 0.28 * (1 - k / 1.4) + ")"; ctx.fillRect(-2500, -500, W + 5000, H + 1000); }
+    if (intro.hard && k < 1.2) { ctx.fillStyle = "rgba(255,120,90," + 0.18 * (1 - k / 1.2) + ")"; ctx.fillRect(-2500, -500, W + 5000, H + 1000); }
+    ctx.translate(spreadX(450), pcView() ? PC.y0 + 640 : hudY + 204 - 84 * out);
+    ctx.scale(s * (pcView() ? 1.5 : 1), s * (pcView() ? 1.5 : 1));
     const h = intro.tip ? (intro.hard ? 266 : 230) : intro.hard ? 210 : 170;
     U.panel(-310, -60, 620, h, { r: 40, frame: tone });
     U.ribbon(0, -118, 440, intro.title, tone, 42);
@@ -1146,7 +1252,7 @@
     const st = G.status(state);
     if (!E.top() && !towMode && st === "full" && !hoppers.length && views.every((v) => v.mode !== "toBerth")) {
       if (!fullSince) fullSince = now;
-      if (now - fullSince > 0.7 && !freeBerth()) { lost = true; E.open("lose", { challenge }); sfx.lose(); buzz([40, 60, 80]); }
+      if (now - fullSince > 0.7 && !freeBerth()) { lost = true; if (!challenge) PM.przegrana(level); E.open("lose", { challenge }); sfx.lose(); buzz([40, 60, 80]); }
     } else fullSince = 0;
     if (!won && st === "win" && !hoppers.length) {
       won = true;
@@ -1163,6 +1269,7 @@
         for (let k = 0; k < 8; k++) confetti(120 + k * 95, 450 + (k % 2) * 300, 44, 560);
         return;
       }
+      PM.wygrana(level);
       const stars = 1 + (tries === 0 ? 1 : 0) + (usedBoost ? 0 : 1);
       const res = META.winLevel(level, { hard: spec.hard, finale: !!spec.finale && !challenge, usedBoost, stars });
       E.closeAll();
@@ -1251,18 +1358,21 @@
   }
   function drawParade() {
     if (!parade) return;
-    const k = now - parade.t, lead = -170 + k * 620;
+    const k = now - parade.t, lead = pcView() ? -420 + k * 760 : -170 + k * 620;
     /* zmierzch na czas parady: na przygaszonej scenie fajerwerki świecą, a łodzie są na pierwszym planie */
     ctx.globalAlpha = 0.5 * Math.min(1, k / 0.3); ctx.fillStyle = "#101C54"; ctx.fillRect(viewX0() - 10, -600, viewX1() - viewX0() + 20, H + 1200); ctx.globalAlpha = 1;
     for (const b of parade.boats.slice().sort((p, q) => p.y - q.y)) {
-      const x = lead + b.dx, y = b.y + Math.sin(now * 3 + b.ph) * 5, s = BOARD_S * 1.5;
+      const x = lead + b.dx, pu = pcView() ? (x - 450) / 900 : 0;      // komputer: łuk po zatoce od dołu do dołu kadru, bo po bokach są plaże
+      const y = b.y + Math.sin(now * 3 + b.ph) * 5 + 780 * pu * pu * pu * pu, s = BOARD_S * 1.5, skret = clamp(3.47 * pu * pu * pu, -0.75, 0.75);
       if (x < viewX0() - 260 || x > viewX1() + 260) continue;
       const f = A.frames[b.kind + "_" + b.color + "_0"], w = f[2] * s, half = w * 0.5;
       /* kilwater: dwa rozchodzące się wąsy piany i bąble za rufą */
       ctx.globalAlpha = 0.75;
-      for (let i = 0; i < 9; i++) { const q = i / 9, wob = Math.sin(now * 9 + i * 1.7 + b.ph) * 3; U.dotS(x - half - q * 120, y + 4 + q * 34 + wob, 8 * (1 - q) + 2, "#FFFFFF"); U.dotS(x - half - q * 120, y - 14 - q * 26 + wob, 7 * (1 - q) + 2, "#FFFFFF"); }
+      ctx.save(); ctx.translate(x, y); ctx.rotate(skret);
+      for (let i = 0; i < 9; i++) { const q = i / 9, wob = Math.sin(now * 9 + i * 1.7 + b.ph) * 3; U.dotS(-half - q * 120, 4 + q * 34 + wob, 8 * (1 - q) + 2, "#FFFFFF"); U.dotS(-half - q * 120, -14 - q * 26 + wob, 7 * (1 - q) + 2, "#FFFFFF"); }
+      ctx.restore();
       ctx.globalAlpha = 1;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(now * 3.4 + b.ph) * 0.03);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(now * 3.4 + b.ph) * 0.03 + skret);
       sprite(b.kind + "_" + b.color + "_0", 0, 0, s);
       const n = b.kind === "motorowka" ? 2 : b.kind === "kuter" ? 3 : b.kind === "prom" ? 4 : 5;
       for (let i = 0; i < n; i++) {
@@ -1410,9 +1520,17 @@
           if (v.y >= LANE_TOP - 2) { v.y = LANE_TOP; v.turned = true; v.vx = 240; v.squash = now; sfx.move(); }
         } else {
           v.vx += dt * 2600;
+          if (pcView() && (v.x > spreadX(LANE_R) || v.sail)) {        // komputer: po prawej jest plaża, więc łódź skręca wodą w dół kadru
+            v.sail = true; v.vx = Math.min(v.vx, 1250);
+            const a = (v.ang * Math.PI) / 180;
+            v.x += Math.cos(a) * v.vx * dt; v.y -= Math.sin(a) * v.vx * dt;
+            v.ang = wrap180(v.ang) > -86 ? v.ang - (v.vx / 235) * dt * 57.3 : v.ang;      // ćwierć koła o promieniu 235
+            if (v.y > PC.y0 + PC.h + 160) v.mode = "gone";
+          } else {
           v.x += v.vx * dt;
           v.ang += wrap180(0 - v.ang) * Math.min(1, dt * 9);
-          if (Math.random() < Math.min(1, 0.9 * dt * 60)) foam(v.x - 48, v.y);
+          }
+          if (Math.random() < Math.min(1, 0.9 * dt * 60)) { const a = (v.ang * Math.PI) / 180; foam(v.x - Math.cos(a) * 48, v.y + Math.sin(a) * 48); }
           if (v.x > Math.max(W, viewX1()) + 180) v.mode = "gone";
         }
       }
@@ -1536,14 +1654,22 @@
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(rot - (res * Math.PI) / 180);
+      if (v.hov) { kx *= 1 + 0.07 * v.hov; ky *= 1 + 0.07 * v.hov; }       // komputer: łódź pod kursorem lekko się podnosi
       ctx.scale(kx, ky);
       if (towMode && v.mode === "water") {
-        ctx.fillStyle = "rgba(255,196,0," + (0.35 + 0.2 * Math.sin(now * 8)) + ")";
-        ctx.beginPath(); ctx.ellipse(0, -10, 50, 40, 0, 0, 7); ctx.fill();
+        if (pcView()) { ctx.save(); ctx.globalAlpha = 0.75 + 0.25 * Math.sin(now * 8); U.glowS(0, -8, 84, "rgba(255,226,90,1)", "rgba(255,206,40,0)"); ctx.restore(); }
+        else {
+          ctx.fillStyle = "rgba(255,196,0," + (0.35 + 0.2 * Math.sin(now * 8)) + ")";
+          ctx.beginPath(); ctx.ellipse(0, -10, 50, 40, 0, 0, 7); ctx.fill();
+        }
       }
       if (v.hid) mysteryBoat(b.kind, d4, s);
       else {
+        /* komputer: łódź w zatoczce stoi niżej niż nabrzeże, więc jej cień kończy się na wodzie, a nie na kamieniu */
+        const wZat = pcView() && v.y < 1004 && d4 === 90 && Math.abs(res) < 12 && (v.mode === "berth" || v.mode === "toBerth" || v.mode === "full");
+        if (wZat) { ctx.save(); ctx.beginPath(); ctx.rect(-46 - rot * 90, 780 - y, 91, 500); ctx.clip(); }
         if (dry < 1) sprite(b.kind + "_" + b.color + "_" + d4, 0, 0, s);
+        if (wZat) ctx.restore();
         if (dry > 0) { const db = dryBoat(b, d4), f = db.f; ctx.globalAlpha = dry; ctx.drawImage(db.cv, 0, 0, f[2], f[3], -f[4] * s, -f[5] * s, f[2] * s, f[3] * s); ctx.globalAlpha = 1; }
         const rk = v.revealAt >= 0 ? (now - v.revealAt) / 0.3 : 1;
         if (rk < 1) { ctx.globalAlpha = 1 - rk; mysteryBoat(b.kind, d4, s, true); ctx.globalAlpha = 1; }
@@ -1668,6 +1794,7 @@
   const tileCache = {};
   let berthWaves = null;
   function berthTile(x, type) {
+    if (pcView()) { slip(x, type); return; }
     const X = x - 50, Y = 784, Wt = 100, Ht = 188;
     let c = tileCache[type];
     if (!c) {
@@ -1686,6 +1813,94 @@
         ctx.moveTo(wx - 13, wy); ctx.quadraticCurveTo(wx - 6, wy - 5, wx, wy); ctx.quadraticCurveTo(wx + 6, wy + 5, wx + 13, wy);
       }
       if (own) { berthWaves = null; ctx.strokeStyle = "rgba(255,255,255,0.45)"; ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.stroke(); }
+    }
+  }
+  /* KOMPUTER: cuma to zatoczka wycięta w kamiennym nabrzeżu i otwarta na dolną wodę. Kamera patrzy lekko z dołu, więc widać tylną
+     ścianę zatoczki, a woda w środku leży na poziomie zatoki. Zamknięta cuma jest zakryta deskami. */
+  function slip(x, type) {
+    const key = "pc" + type + Math.round(x), X = x - 72, Y = 766, Wt = 144, Ht = 300;
+    let c = tileCache[key];
+    if (!c) {
+      const q = Math.max(1, Math.min(2.5, scale));
+      c = tileCache[key] = document.createElement("canvas");
+      c.width = Math.ceil(Wt * q); c.height = Math.ceil(Ht * q); c.__still = true;
+      const g = c.getContext("2d"); g.scale(q, q); g.translate(-X, -Y);
+      slipBody(g, x, type);
+    }
+    ctx.drawImage(c, X, Y, Wt, Ht);
+  }
+  /* kamień i deski zatoczek w świetle danego świata (noc, fiord, zachód…) */
+  const PC_KAMIEN = { noc: "#8796D6", fiord: "#B4BCEB", mgla: "#C6CBC8", zachod: "#FFDCCB", zloto: "#FFF0D0", rybacy: "#FFF0DA" };
+  function slipSwiatlo(g, x) {
+    const k = PC_KAMIEN[LOOK]; if (!k) return;
+    const cv = g.canvas, kop = document.createElement("canvas"); kop.width = cv.width; kop.height = cv.height; kop.getContext("2d").drawImage(cv, 0, 0);
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "multiply"; g.fillStyle = k; g.fillRect(0, 0, cv.width, cv.height);
+    g.globalCompositeOperation = "destination-in"; g.drawImage(kop, 0, 0); g.restore();
+  }
+  function slipBody(g, x, type) {
+    const top = 794, wallH = 40, wl = top + wallH, front = 960, sea = 1014, hw = 45, gold = type === "vip";
+    const U_ = (h, t, b, r) => { g.beginPath(); g.moveTo(x - h, b); g.lineTo(x - h, t + r); g.arcTo(x - h, t, x - h + r, t, r); g.lineTo(x + h - r, t); g.arcTo(x + h, t, x + h, t + r, r); g.lineTo(x + h, b); g.closePath(); };
+    /* kamienna obwódka na nabrzeżu, z cieniem od słońca z lewej */
+    g.save(); g.beginPath(); g.rect(x - 72, 760, 144, front + 5 - 760); g.clip();
+    g.fillStyle = "rgba(90,60,70,0.20)"; U_(hw + 15, top - 11, front + 40, 26); g.fill();
+    g.fillStyle = gold ? "#D9930F" : "#C9B8B2"; U_(hw + 12, top - 12, front + 40, 24); g.fill();
+    let k = g.createLinearGradient(0, top - 14, 0, front);
+    k.addColorStop(0, gold ? "#FFE98A" : "#FFFBF7"); k.addColorStop(1, gold ? "#FFC93A" : "#EEE2DB");
+    g.fillStyle = k; U_(hw + 12, top - 15, front + 40, 24); g.fill();
+    g.restore();
+    if (type === "locked") {
+      /* deski na zamkniętej zatoczce: widać, że pod spodem jest miejsce na łódź */
+      g.save(); U_(hw, top - 2, front - 6, 14); g.clip();
+      g.fillStyle = "#6E4426"; g.fillRect(x - hw, top - 4, hw * 2, 190);
+      const n = 5, h = (front - 6 - top + 2) / n;
+      for (let i = 0; i < n; i++) {
+        const y = top - 2 + i * h, d = g.createLinearGradient(0, y, 0, y + h);
+        d.addColorStop(0, "#E0A874"); d.addColorStop(0.2, i % 2 ? "#CB8D59" : "#D29762"); d.addColorStop(1, "#B4763F");
+        g.fillStyle = d; round(x - hw + 2, y + 1.5, hw * 2 - 4, h - 3, 7, g); g.fill();
+        g.fillStyle = "rgba(80,45,20,0.45)";
+        for (const s of [-1, 1]) { g.beginPath(); g.arc(x + s * (hw - 11), y + h / 2, 2.6, 0, 7); g.fill(); }
+      }
+      g.restore(); slipSwiatlo(g, x);
+      return;
+    }
+    /* tylna ściana */
+    g.save(); U_(hw, top, sea, 14); g.clip();
+    k = g.createLinearGradient(0, top, 0, wl + 4);
+    k.addColorStop(0, gold ? "#B97A12" : "#A79A9E"); k.addColorStop(0.7, gold ? "#8E5B0C" : "#8A8290"); k.addColorStop(1, "#4F6E8E");
+    g.fillStyle = k; g.fillRect(x - hw, top, hw * 2, wallH + 6);
+    g.strokeStyle = "rgba(60,50,70,0.22)"; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x - hw, top + 21); g.lineTo(x + hw, top + 21); g.moveTo(x - 14, top); g.lineTo(x - 14, top + 21); g.moveTo(x + 18, top + 21); g.lineTo(x + 18, wl); g.stroke();
+    g.restore();
+    slipSwiatlo(g, x);
+    /* woda: prawdziwy kawałek zatoki spod muru, przy ujściu przechodzi w nią bez szwu */
+    const w = document.createElement("canvas"), WW = 100, HH = 250; w.width = WW * 2; w.height = HH * 2;
+    const m = w.getContext("2d"); m.scale(2, 2);
+    if (pcImg && pcImg.naturalWidth) {
+      const iw = pcImg.naturalWidth, ih = pcImg.naturalHeight, x0 = viewX0(), vw = viewX1() - x0, sg = PC.seg[3], ky = (sg[1] - sg[0]) * ih / (sg[3] - sg[2]);
+      m.drawImage(pcImg, (x - WW / 2 - x0) / vw * iw, sg[0] * ih + 70 * ky, WW / vw * iw, HH * ky, 0, 0, WW, HH);
+    } else { m.fillStyle = "#2F9BE8"; m.fillRect(0, 0, WW, HH); }
+    m.globalCompositeOperation = "destination-out";
+    k = m.createLinearGradient(0, sea - wl - 2, 0, sea - wl + 34); k.addColorStop(0, "rgba(0,0,0,0)"); k.addColorStop(1, "rgba(0,0,0,1)");
+    m.fillStyle = k; m.fillRect(0, sea - wl - 2, WW, HH);
+    g.save(); g.beginPath(); g.rect(x - hw, wl, hw * 2, 260); g.clip();
+    g.drawImage(w, x - WW / 2, wl, WW, HH);
+    k = g.createLinearGradient(x - hw, 0, x + hw, 0); k.addColorStop(0, "rgba(8,50,120,0.46)"); k.addColorStop(0.3, "rgba(8,50,120,0.10)"); k.addColorStop(1, "rgba(8,50,120,0.02)");
+    g.fillStyle = k; g.fillRect(x - hw, wl, hw * 2, sea - wl);
+    k = g.createLinearGradient(0, wl, 0, wl + 40); k.addColorStop(0, "rgba(8,50,120,0.40)"); k.addColorStop(1, "rgba(8,50,120,0)");
+    g.fillStyle = k; g.fillRect(x - hw, wl, hw * 2, 42);
+    /* piana przy murze */
+    g.strokeStyle = "rgba(255,255,255,0.85)"; g.lineWidth = 4; g.lineCap = "round"; g.beginPath(); g.moveTo(x - hw, wl + 1);
+    for (let i = 1; i <= 6; i++) g.quadraticCurveTo(x - hw + (i - 0.5) * 15, wl + (i % 2 ? 4 : -2), x - hw + i * 15, wl + 1);
+    g.stroke(); g.restore();
+    /* drewniane odbijacze po obu stronach ujścia */
+    for (const s of [-1, 1]) {
+      const px = x + s * (hw + 5);
+      g.fillStyle = "rgba(255,255,255,0.55)"; g.beginPath(); g.ellipse(px, sea + 8, 15, 5, 0, 0, 7); g.fill();
+      k = g.createLinearGradient(px - 9, 0, px + 9, 0); k.addColorStop(0, "#C77F4C"); k.addColorStop(0.45, "#A8623A"); k.addColorStop(1, "#7A4226");
+      g.fillStyle = k; round(px - 9, front - 20, 18, sea - front + 28, 6, g); g.fill();
+      g.fillStyle = "#E3A878"; g.beginPath(); g.ellipse(px, front - 18, 9, 5.5, 0, 0, 7); g.fill();
+      g.fillStyle = "#F4E4C8"; g.fillRect(px - 9.5, front + 2, 19, 5); g.fillRect(px - 9.5, front + 10, 19, 5);
     }
   }
   function berthBody(ctx, X, Y, Wt, Ht, type) {
@@ -1737,7 +1952,8 @@
         const p = 0.5 + 0.5 * Math.sin(now * 6);
         ctx.strokeStyle = "rgba(255,140,0," + (0.55 + 0.4 * p) + ")";
         ctx.lineWidth = 7 + p * 3;
-        round(x - 48, 786, 96, 184, 22); ctx.stroke();
+        if (pcView()) { ctx.beginPath(); ctx.moveTo(x - 50, 1000); ctx.lineTo(x - 50, 810); ctx.arcTo(x - 50, 788, x - 28, 788, 22); ctx.lineTo(x + 28, 788); ctx.arcTo(x + 50, 788, x + 50, 810, 22); ctx.lineTo(x + 50, 1000); ctx.stroke(); }
+        else { round(x - 48, 786, 96, 184, 22); ctx.stroke(); }
         label(tr("ostatnia"), x, BERTH_Y + 2, 21, "#FF8A00", "#fff", 5);
       }
       if (berth.type === "vip" && berth.boat === null) {
@@ -1746,15 +1962,16 @@
       }
       if (berth.type === "locked") {
         /* film = otwierasz za obejrzenie reklamy */
-        const bob = Math.sin(now * 2.4 + i) * 3;
+        const bob = Math.sin(now * 2.4 + i) * 3, BERTH_Y = pcView() ? 872 : 876;      // na komputerze środek desek leży wyżej niż środek cumy
         if (!META.isUnlocked("berth")) { I.lock(x, BERTH_Y + 2, 26); return; }      // jeszcze nie do otwarcia: kłódka zamiast obietnicy reklamy
         /* sama ikona 3D z miękkim cieniem; granatowa podkładka z czasów płaskiej ikony wystawała spod niej jak źle wycięte tło (Rafał 19.12) */
         ctx.fillStyle = "rgba(28,39,102,0.18)"; ctx.beginPath(); ctx.ellipse(x, BERTH_Y + 2 + bob * 0.3, 24 - bob * 0.6, 6, 0, 0, 7); ctx.fill();
         /* gracz ma cumę w zapasie: kafel bierze ją, a nie reklamę, więc tak też wygląda */
         const own = META.has("berth");
         if (own) I.berth(x, BERTH_Y - 21 + bob, 26); else I.video(x, BERTH_Y - 21 + bob, 24);
-        U.title("+1", x, BERTH_Y + 30, 32, { sw: 9, depth: 4, fill: ["#FFFFFF", "#FFE45C"] });
-        if (!own) U.title(tr("REKLAMA"), x, BERTH_Y + 70, tr("REKLAMA").length <= 3 ? 24 : 17, { sw: 6, depth: 3, max: 84, fill: ["#FFFFFF", "#E8F0FF"] });
+        const film = !own && !window.AHOY.bezReklam;                  // wersja bez reklam otwiera cumę od razu, więc nie zapowiada reklamy
+        U.title("+1", x, BERTH_Y + (own || film ? 30 : 42), 32, { sw: 9, depth: 4, fill: ["#FFFFFF", "#FFE45C"] });
+        if (film) U.title(tr("REKLAMA"), x, BERTH_Y + 70, tr("REKLAMA").length <= 3 ? 24 : 17, { sw: 6, depth: 3, max: 84, fill: ["#FFFFFF", "#E8F0FF"] });
       }
     });
   }
@@ -1766,7 +1983,7 @@
       const t = v.pop >= 0 ? clamp((now - v.pop) / 0.18, 0, 1) : 1;
       const k = 1 + (1 - t) * 0.35;
       ctx.save();
-      ctx.translate(v.x, 976);
+      ctx.translate(v.x, BERTH_Y + 100);
       ctx.scale(k, k);
       ctx.fillStyle = "#fff"; round(-34, -24, 68, 48, 20); ctx.fill();
       ctx.fillStyle = A.colors[v.b.color]; round(-29, -19, 58, 38, 16); ctx.fill();
@@ -1978,7 +2195,11 @@
     const x0 = tabletView() ? viewX0() : 0, ww = tabletView() ? viewX1() - viewX0() : 900;
     g.drawImage(bg, 0, 0, 900 * kx, ICE_Y * ky, x0, SEA_Y, ww, H - SEA_Y);
     const ic = iceLayer();
-    if (ic) g.drawImage(ic, x0, 0, ww, ICE_Y);
+    if (ic && pcView()) {                                 // zaspy przy krawędziach w naturalnej szerokości, rozciąga się sam środek lodu
+      const k = ic.width / 900, b = 170;
+      g.drawImage(ic, b * k, 0, (900 - 2 * b) * k, ic.height, x0 + b - 1, 0, ww - 2 * b + 2, ICE_Y);
+      g.drawImage(ic, 0, 0, b * k, ic.height, x0, 0, b, ICE_Y); g.drawImage(ic, (900 - b) * k, 0, b * k, ic.height, x0 + ww - b, 0, b, ICE_Y);
+    } else if (ic) g.drawImage(ic, x0, 0, ww, ICE_Y);
   }
   /* iskierki na lodzie: gwiazdki zapalają się i gasną w stałych miejscach */
   function drawIceSparkles() {
@@ -2018,7 +2239,7 @@
     }
     cand.sort((a, b) => b.d - a.d);
     const out = [];
-    for (const c_ of cand) { if (out.length >= 2) break; if (out.every((o) => Math.hypot(o.x - c_.x, o.y - c_.y) > 360)) out.push({ kind, x: c_.x, y: c_.y }); }
+    for (const c_ of cand) { if (out.length >= (pcView() ? 7 : 2)) break; if (out.every((o) => Math.hypot(o.x - c_.x, o.y - c_.y) > (pcView() ? 520 : 360))) out.push({ kind, x: c_.x, y: c_.y }); }
     return out;
   }
   /* zima: na lodzie igloo i pingwiny, w miejscach z dala od pomostów, kolejek, krążków i paska u góry */
@@ -2108,14 +2329,14 @@
     /* zatoka i laguna (20.12): na górnej wodzie wysepki (skałka z mewami, palma), dwie, z dala od siebie */
     if (!ICE()) {
       /* 21.12: wysepki świata portu; duża (latarnia) najpierw próbuje pełnego rozmiaru, potem mniejszego */
-      for (const kind of WORLD().props) {
+      for (const kind of pcView() ? [].concat(WORLD().props, WORLD().props, WORLD().props) : WORLD().props) {
         let p = null, S = 152, t = 0;
         for (S of SW.PROP[kind].S) {
           const im = DEK[kind], hw = S / 2;
           t = kind === "palma" || kind === "lacha" ? 150 : kind === "skalka" ? 128 : im && im.naturalWidth ? Math.ceil(S * im.naturalHeight / im.naturalWidth) : Math.ceil(S * (kind === "latarnia" ? 1.6 : kind === "kotwica" || kind === "lampa" ? 1.42 : 1.03));
           for (let i = 0; i < 6 && !p; i++) {                      // za blisko pierwszej wysepki: zajmij to miejsce i szukaj dalej
             const q = best(hw, t, hw, 10); if (!q) break;
-            if (out.some((o) => Math.hypot(o.x - q.x, o.y - q.y) < 270)) { take(q.x, q.y, hw, t, hw, 10); continue; }
+            if (out.some((o) => Math.hypot(o.x - q.x, o.y - q.y) < (pcView() ? 430 : 270))) { take(q.x, q.y, hw, t, hw, 10); continue; }
             p = q;
           }
           if (p) break;
@@ -2538,7 +2759,8 @@
   /* zimowy pas cum: śnieg na krawędzi, czapki śniegu na pachołkach, girlanda migających lampek */
   const POSTS = (() => { const b = window.PORT.berths; return [b[0] - 55].concat(b.slice(0, -1).map((x, i) => (x + b[i + 1]) / 2), [b[b.length - 1] + 55]); })();
   function drawWinterBand() {
-    const tab = tabletView(), PS = tab ? POSTS.map(spreadX) : POSTS, bx = tab ? viewX0() : 0, bw = tab ? viewX1() - bx : 900, bk = tab ? "|" + Math.round(bw) : "";
+    if (pcView()) return;                                  // komputer ma własne nabrzeże w tle
+    const tab = tabletView(), PS = tab ? postsWide(POSTS) : POSTS, bx = tab ? viewX0() : 0, bw = tab ? viewX1() - bx : 900, bk = tab ? "|" + Math.round(bw) : "";
     if (WORLD().pennants) { ctx.save(); Sw.pennants(PS, bx, bw, bk); ctx.restore(); return; }
     if (!WORLD().garland) return;
     const snow = ICE();
@@ -2609,20 +2831,27 @@
     const P = U.P, hard = spec.hard;
     /* numer poziomu i ilu marynarzy czeka; trudny na brzoskwiniowo z płomieniem */
     /* naklejka: mięsisty pasek w kolorze trybu, tytuł 3D, pod spodem pigułka „czeka N” z ludzikiem */
-    const tone = challenge ? P.lilac : hard ? P.peach : P.sky, w = challenge ? 440 : hard ? 380 : 320;
-    const titleTxt = challenge ? tr("POZIOM DNIA") : (spec && spec.super ? tr("SUPER") : hard ? tr("TRUDNY") : tr("POZIOM")) + " " + level;
-    const mid = spreadX(450);
+    const tone = challenge ? P.lilac : hard ? P.peach : P.sky, w = challenge ? (pcView() ? 400 : 440) : hard ? 380 : 320, zegar = challenge || META.feature("challenge").unlocked;
+    const titleTxt = challenge ? tr("POZIOM DNIA") : (spec && spec.super ? tr("SUPER") : hard ? tr("TRUDNY") : tr("POZIOM")) + " " + level + (DEMO ? " / " + DEMO_N : "");
+    const mid = pcMid();
+    if (pcView()) {                                            // komputer: poziom w lewym rogu (niski, żeby latarnia była widoczna), po prawej przyciski i pod nimi dopalacze
+      pcPanel(BTN.tow.x - 165, PC.y0 + 30, 330, 172, 62); pcPanel(BTN.tow.x - 165, PC.y0 + 246, 330, hintOn() ? 1000 : 660, 70);
+    }
     if (intro) tagT = intro.t + introLife() - 0.06;           // naklejka wskakuje dopiero, gdy baner startowy się zwija
     const tk = (now - tagT) / 0.3;
     if (tk > 0) {
-    ctx.save(); ctx.translate(0, hudY);                       // iPhone: naklejka pod wyspą (hudY = 0 bez wycięcia)
+    ctx.save(); ctx.translate(0, pcView() ? PC.y0 + 28 : hudY);                       // iPhone: naklejka pod wyspą (hudY = 0 bez wycięcia)
     if (tk < 1) { const ts = back(tk); ctx.translate(mid, 64); ctx.scale(ts, ts); ctx.translate(-mid, -64); }
+    /* komputer: ta sama naklejka co na telefonie, tylko większa; biała ramka pod nią robiła dwie warstwy (Rafał 31.12) */
+    const kPc = pcView() ? Math.min(1.35, 450 / w) : 1;
+    if (kPc !== 1) { ctx.translate(mid, 4); ctx.scale(kPc, kPc); ctx.translate(-mid, -22); }
     U.chunky(mid - w / 2, 22, w, 84, tone, false, { r: 40, lip: 9 });
     if (hard) { I.flame(mid - w / 2 + 38, 64, 21, true); I.flame(mid + w / 2 - 38, 64, 21, true); }
     U.title(titleTxt, mid, 60, 44, { sw: 12, depth: 6, max: w - (challenge ? 70 : hard ? 140 : 110), fill: ["#FFFFFF", "#FFF0A0"] });   // miejsce na płomyki po bokach
     /* pod naklejką zegar, a w poziomie dnia także medal, który jest jeszcze do wzięcia */
-    if (challenge || META.feature("challenge").unlocked) {
+    if (zegar) {
       const cw = challenge ? 178 : 136, cx = mid - cw / 2, cy = 118, tx = U.czas(czas);
+      if (pcView()) { const kz = 1.4 / kPc; ctx.translate(mid, cy); ctx.scale(kz, kz); ctx.translate(-mid, -cy + 3); }
       U.pill(cx, cy, cw, 42, "#FFFFFF", true);
       I.clock(cx + 27, cy + 21, 16);
       U.text(tx, cx + 86, cy + 22, 25, P.ink, { max: 80, drop: false });
@@ -2631,40 +2860,49 @@
     ctx.restore();
     }
     /* licznik „czeka N” usunięty 19.12 (Rafał: zbędny) */
+    pcBig(BTN.restart, 1.12);
     const r = BTN.restart, dr = U.roundChunky(r.x, r.y, r.r, P.sky, false);
     ctx.strokeStyle = "#fff"; ctx.lineWidth = 8; ctx.lineCap = "round";
     ctx.beginPath(); ctx.arc(r.x, r.y + dr - 2, 17, -0.3, Math.PI * 1.5); ctx.stroke();
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(r.x - 2, r.y + dr - 32); ctx.lineTo(r.x + 16, r.y + dr - 19); ctx.lineTo(r.x - 2, r.y + dr - 6); ctx.fill();
+    pcBig(r, 0);
     const o = BTN.sound;
+    pcBig(o, 1.12);
     U.roundChunky(o.x, o.y, o.r, P.sky, false);
     I.gear(o.x, o.y, 27, "#FFFFFF", P.sky[1]);
+    pcBig(o, 0);
+    const podpis = pcView() ? 30 : 25;
     /* holownik */
     /* przed odblokowaniem dopalacz stoi szary z kłódką i „Poz. N” (20.12, Rafał: gracz ma widzieć, że coś przyjdzie);
        po odblokowaniu gracz dostaje go 5 sztuk */
     const t = BTN.tow, tUn = META.isUnlocked("tow"), tN = META.state.inv.tow, vipFree = state.berths[0].boat === null;
+    pcBig(t, 1.4);
     if (!tUn) lockedBoost(t, M_ITEMS.tow.unlock);
     else {
       U.roundChunky(t.x, t.y, t.r, towMode ? P.butter : P.sky, towMode);
       if (towMode) U.glow(t.x, t.y, 110, "rgba(255,214,110,0.5)");
       sprite("motorowka_zolty_0", t.x, t.y + (towMode ? 4 : -4), 0.54, 1);
       countDot(t.x + 46, t.y - 44, tN, tN > 0 && vipFree);
-      U.text(tr("Holownik"), t.x, t.y + 64, 25, "#FFFFFF", { stroke: P.ink, sw: 7 });
+      U.text(tr("Holownik"), t.x, t.y + 64, podpis, "#FFFFFF", { stroke: P.ink, sw: 7 });
     }
+    pcBig(t, 0);
     /* cuma */
     const cb = BTN.berth, cUn = META.isUnlocked("berth"), cN = META.state.inv.berth, locked = state.berths.some((b) => b.type === "locked");
+    pcBig(cb, 1.4);
     if (!cUn) lockedBoost(cb, M_ITEMS.berth.unlock);
     else {
       U.roundChunky(cb.x, cb.y, cb.r, !locked ? P.grey : P.sky, false);
       I.berth(cb.x, cb.y - 2, 40);
       countDot(cb.x + 46, cb.y - 44, cN, true, true);
-      U.text(tr("Cuma"), cb.x, cb.y + 64, 25, "#FFFFFF", { stroke: P.ink, sw: 7 });
+      U.text(tr("Cuma"), cb.x, cb.y + 64, podpis, "#FFFFFF", { stroke: P.ink, sw: 7 });
     }
-    if (hintOn()) drawHintBtn();
+    pcBig(cb, 0);
+    if (hintOn()) { pcBig(BTN.hint, 1.4); drawHintBtn(); pcBig(BTN.hint, 0); }
     drawTideGauge();
     drawHint();
     if (towMode) {
-      U.pill(150, 999, 600, 52, "rgba(255,249,241,0.97)");
-      U.text(tr("Stuknij łódź do holowania"), spreadX(450), 1027, 27, P.butter[2]);
+      pcPas(1); U.pill(150, 999, 600, 52, "rgba(255,249,241,0.97)");
+      U.text(tr("Stuknij łódź do holowania"), spreadX(450), 1027, pcView() ? 35 : 27, P.butter[2], { max: 570 }); pcPas(0);
     }
     /* samouczek: na 1. poziomie rączka od razu, na 1–3 także po chwili wahania (łatwy start 20.12) */
     const first = level === 1 && state.boarded === 0 && views.every((v) => v.mode === "water");
@@ -2674,8 +2912,8 @@
     }
     if (level === 1 && !challenge && state.boarded === 0 && !E.top() && views.every((v) => v.mode === "water")) {
       if (KOLO) { const v = hintBoat(); if (v) hand(v.x + 10, v.y + 40 + Math.abs(Math.sin(now * 4)) * 22); }
-      U.pill(90, 1668, 720, 66, "rgba(255,249,241,0.97)");
-      U.text(tr("Stuknij łódź w kolorze marynarzy na kole"), spreadX(450), 1702, 27, P.ink, { max: 680 });
+      pcPas(1, 1701); U.pill(90, 1668, 720, 66, "rgba(255,249,241,0.97)");
+      U.text(tr("Stuknij łódź w kolorze marynarzy na kole"), spreadX(450), 1702, 27, P.ink, { max: 680 }); pcPas(0);
     }
   }
   function drawHintBtn() {
@@ -2687,7 +2925,7 @@
     itemIcon("hint", b.x, b.y - 3 + (busy ? Math.sin(now * 16) * 4 : 0), 0.72);
     ctx.restore();
     if (!used) countDot(b.x + 46, b.y - 44, META.state.inv.hint, true);
-    U.text(tr("Podpowiedź"), b.x, b.y + 64, 25, "#FFFFFF", { stroke: P.ink, sw: 7, max: 180 });
+    U.text(tr("Podpowiedź"), b.x, b.y + 64, pcView() ? 30 : 25, "#FFFFFF", { stroke: P.ink, sw: 7, max: pcView() ? 205 : 180 });
   }
   /* wskazana łódź: pulsująca złota obwódka i rączka; napis mówi, który to ruch */
   function drawHint() {
@@ -2696,8 +2934,8 @@
     if (!v || v.mode !== "water") return;
     const tow_ = hint.phase === "wait";
     if (!tow_ && G.freeBerth(state) < 0) {
-      U.pill(150, 999, 600, 52, "rgba(255,249,241,0.97)");
-      U.text(tr("Poczekaj, aż zwolni się cuma"), spreadX(450), 1027, 27, U.P.ink, { max: 560 });
+      pcPas(1); U.pill(150, 999, 600, 52, "rgba(255,249,241,0.97)");
+      U.text(tr("Poczekaj, aż zwolni się cuma"), spreadX(450), 1027, pcView() ? 35 : 27, U.P.ink, { max: 560 }); pcPas(0);
       return;
     }
     const r = G.rectOf(v.b.x, v.b.y, v.b.kind, v.b.dir), m = 12 + Math.sin(now * 6) * 4;
@@ -2707,8 +2945,8 @@
     ctx.strokeStyle = "#FFD83A"; ctx.lineWidth = 9; U.rr(x0, y0, x1 - x0, y1 - y0, 30); ctx.stroke();
     if (tow_) return;
     hand(v.x + 10, v.y + 40 + Math.abs(Math.sin(now * 4)) * 22);
-    U.pill(150, 999, 600, 52, "rgba(255,249,241,0.97)");
-    U.text(F.hintMove(HINT.moves - hint.left + 1, HINT.moves), spreadX(450), 1027, 27, U.P.butter[2], { max: 560 });
+    pcPas(1); U.pill(150, 999, 600, 52, "rgba(255,249,241,0.97)");
+    U.text(F.hintMove(HINT.moves - hint.left + 1, HINT.moves), spreadX(450), 1027, pcView() ? 35 : 27, U.P.butter[2], { max: 560 }); pcPas(0);
   }
   /* liczba dopalaczy w zapasie albo zachęta (plus = kup, film = reklama) */
   function countDot(x, y, n, ready, adIfZero) {
@@ -2716,7 +2954,7 @@
     U.shadowed(6, 3, "rgba(44,53,102,0.3)", () => { ctx.fillStyle = "#FFFFFF"; ctx.beginPath(); ctx.arc(x, y, 27, 0, 7); ctx.fill(); }, [["c", x, y, 27]]);
     ctx.fillStyle = n > 0 ? (ready ? P.mint[1] : P.sky[1]) : P.butter[1]; ctx.beginPath(); ctx.arc(x, y, 22, 0, 7); ctx.fill();
     if (n > 0) U.text(String(n), x, y + 1, 26, "#FFFFFF");
-    else if (adIfZero) I.play(x + 2, y, 13, "#FFFFFF");
+    else if (adIfZero && !window.AHOY.bezReklam) I.play(x + 2, y, 13, "#FFFFFF");
     else U.text("+", x, y, 32, "#FFFFFF");
   }
   /* dłoń samouczka */
@@ -2845,6 +3083,39 @@
       c.drawImage(im, f[0], f[1], f[2], f[3], -f[4], -(f[5] - R.lift), f[2], f[3]);
     } });
   let postCv = null;
+  /* wersja przeglądarkowa w poziomie: po bokach kolumny port z ekranu głównego, odbity na przemian, rozmyty i przygaszony.
+     Rozmycie przez zmniejszenie i powiększenie: działa w każdej przeglądarce, a liczy się raz na rozmiar okna. */
+  const sideImg = WEB ? new Image() : null;
+  if (sideImg) { sideImg.onload = () => { baseKey = ""; if (started) buildBase(); }; sideImg.src = "assets/dom_tlo.webp"; }
+  let sideCv = null, sideKey = "";
+  function paintSides(g) {
+    if (!sideImg || !sideImg.naturalWidth) return false;
+    const cw = canvas.width, ch = canvas.height, k = cw + "x" + ch;
+    if (sideKey !== k) {
+      const col = W * scale, tw = Math.max(col, ch * sideImg.naturalWidth / sideImg.naturalHeight), q = 150 / ch;
+      const m = document.createElement("canvas"); m.width = Math.max(2, Math.round(cw * q)); m.height = 150;
+      const mg = m.getContext("2d"); mg.imageSmoothingQuality = "high";
+      for (let i = -Math.ceil(cw / tw / 2) - 1; i <= Math.ceil(cw / tw / 2) + 1; i++) {
+        mg.setTransform((i % 2 ? -1 : 1) * q, 0, 0, q, (cw / 2 + i * tw) * q, 0);
+        mg.drawImage(sideImg, -tw / 2 - 1, 0, tw + 2, ch);
+      }
+      if (!sideCv) sideCv = document.createElement("canvas");
+      sideCv.width = cw; sideCv.height = ch;
+      const sg = sideCv.getContext("2d"); sg.imageSmoothingQuality = "high"; sg.drawImage(m, 0, 0, cw, ch);
+      sg.fillStyle = "rgba(20,34,96,0.30)"; sg.fillRect(0, 0, cw, ch);
+      const x0 = Math.round(offX), x1 = x0 + Math.round(col), c = Math.min(offX, col * 0.12);
+      for (const [a, b] of [[x0, x0 - c], [x1, x1 + c]]) {                    // cień pod krawędzią kolumny
+        const gr = sg.createLinearGradient(a, 0, b, 0); gr.addColorStop(0, "rgba(10,20,70,0.45)"); gr.addColorStop(1, "rgba(10,20,70,0)");
+        sg.fillStyle = gr; sg.fillRect(Math.min(a, b), 0, c, ch);
+      }
+      sideKey = k;
+    }
+    const x0 = Math.round(offX), x1 = x0 + Math.round(W * scale), r = cw - x1;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    if (x0 > 0) g.drawImage(sideCv, 0, 0, x0, ch, 0, 0, x0, ch);
+    if (r > 0) g.drawImage(sideCv, x1, 0, r, ch, x1, 0, r, ch);
+    return true;
+  }
   function paintBase(g, wide) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = ICE() ? "#9FD6F2" : "#43C4EC";
@@ -2869,8 +3140,8 @@
         for (let i = 0; i < d.length; i += 4) d[i + 3] = clamp((d[i] - d[i + 2] - 24) * 6, 0, 255);
         pg.putImageData(im, 0, 0);
       }
-      for (const p of ps) {
-        const x = spreadX(p), sh = g.createRadialGradient(x + 12, 778, 2, x + 12, 778, 20);
+      for (const x of postsWide(ps)) {
+        const sh = g.createRadialGradient(x + 12, 778, 2, x + 12, 778, 20);
         sh.addColorStop(0, "rgba(50,60,110,0.35)"); sh.addColorStop(1, "rgba(50,60,110,0)");
         g.fillStyle = sh; g.fillRect(x - 10, 756, 44, 44);
         g.drawImage(postCv, x - 16, 762, 32, 28);
@@ -2878,8 +3149,9 @@
     } else g.drawImage(bg, 0, 0, W, H);
     if (ICE()) drawWinterBase(g);
     Sw.paint(g, WORLD());
+    if (pcView()) paintPc(g);
     if (wide && !tabletView()) extendPlaySides(g);
-    else if (pillarView()) {
+    else if (pillarView() && !paintSides(g)) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.fillStyle = (WORLD().side || [])[0] || (ICE() ? "#9FD6F2" : "#43C4EC");
       const col = Math.round(W * scale);
@@ -2909,17 +3181,28 @@
     ctx.drawImage(baseCv, 0, 0);
   }
   let snapCv = null, snapKey = "";
+  /* komputer: plansza jest przybliżona (PC.y0, PC.h), a okienka i menu mają własny układ 900×1948 dopasowany do wysokości okna */
+  const pcK = () => PC.h / H;
+  function rysujEkrany() {
+    if (!pcView()) { E.draw(); return; }
+    const k = pcK();
+    ctx.save(); ctx.translate(450 * (1 - k), PC.y0); ctx.scale(k, k);
+    try { E.draw(); } finally { ctx.restore(); }
+    podMysza();
+  }
+  const naEkran = (x, y) => pcView() ? [450 + (x - 450) / pcK(), (y - PC.y0) / pcK()] : [x, y];
   function draw() {
     const wide = wideView();
     /* menu (Port, Sklep, Profil) zasłania planszę w całości: wtedy jej nie rysujemy */
     if (E.covers()) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = "#36BCE0"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (pillarView()) paintSides(ctx);
       ctx.setTransform(scale, 0, 0, scale, offX, offY);
       ctx.save();
       if (pillarView()) { ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); }
       pm("tlo");
-      E.draw(); pm("ekrany");
+      rysujEkrany(); pm("ekrany");
       ctx.restore();
       drawProf();
       return;
@@ -2939,9 +3222,9 @@
       ctx.setTransform(scale, 0, 0, scale, offX, offY);
       ctx.save();
       if (pillarView()) { ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); }
-      drawWater(); pm("woda");
-      Sw.under(WORLD()); pm("swiat");
-      if (ICE()) drawIceSparkles();
+      if (!pcView()) drawWater(); pm("woda");
+      pcWoda(() => Sw.under(WORLD(), pcView())); pm("swiat");
+      if (ICE() && !pcView()) drawIceSparkles();
       drawIce(); pm("lod");
       drawBanks(); drawDecor(); pm("boje");
       T.drawPiers(ctx); pm("pomosty");
@@ -2954,7 +3237,7 @@
       drawHoppers(); pm("skoczki");
       drawBubbles(); pm("babelki");
       drawSnowfall(); pm("snieg");
-      Sw.over(WORLD(), decor); pm("swiat");
+      Sw.over(WORLD(), decor); if (pcView()) pcLatarnia(); pm("swiat");
       if (!["home", "win", "lose"].some((t) => E.has(t))) drawHud(); pm("hud");
       drawIntro();
       /* jest okienko: zapamiętaj planszę, zanim tło całkiem się przyciemni */
@@ -2980,7 +3263,7 @@
       ctx.globalAlpha = 1;
     }
     pm("napisy");
-    E.draw(); pm("ekrany");
+    rysujEkrany(); pm("ekrany");
     ctx.restore();
     drawProf();
   }
@@ -3113,7 +3396,7 @@
     audio();
     /* stuknięcie w czasie parady: zegar gry skacze do okienka wygranej (monety i napisy razem z nim) */
     if (parade && won && now - parade.t < PARADE - 0.05) { if (now - parade.t > 0.35) { clockOffset += PARADE - (now - parade.t); } return; }
-    if (E.press(x, y)) return;
+    if (E.press(...naEkran(x, y))) return;
     /* drugie, przypadkowe stuknięcie po DALEJ / PONÓW / ratunku trafiało w łódź pod palcem (a holownik potrafił ją zabrać) */
     if (now - guardAt < 0.3) return;
     if (hit(BTN.restart, x, y)) {
@@ -3135,12 +3418,49 @@
       return;
     }
     if (META.isUnlocked("berth") && hit(BTN.berth, x, y)) { tapBerthBoost(); return; }
-    if (y > 780 && y < 975 && state.berths.some((b, i) => b.type === "locked" && Math.abs(x - berthX(i)) < 50)) { tapBerthBoost(); return; }
+    if (y > 780 && y < (pcView() ? 1010 : 975) && state.berths.some((b, i) => b.type === "locked" && Math.abs(x - berthX(i)) < 50)) { tapBerthBoost(); return; }
     const v = pick(x, y);
     if (v) tapBoat(v);
   }
   const toGame = (e) => { const r = canvas.getBoundingClientRect(), k = canvas.width / r.width; return [((e.clientX - r.left) * k - offX) / scale, ((e.clientY - r.top) * k - offY) / scale]; };
-  canvas.addEventListener("pointermove", (e) => { if (e.buttons || e.pointerType === "touch") E.move(...toGame(e)); });
+  canvas.addEventListener("pointermove", (e) => {
+    if (e.buttons || e.pointerType === "touch") E.move(...naEkran(...toGame(e)));
+    if (e.pointerType === "mouse" && SZEROKO) mysz = toGame(e);
+  });
+  /* komputer: kursor-rączka i podświetlenie tego, co pod myszą (łódź, przycisk poziomu, przycisk okienka); liczone raz na klatkę */
+  let mysz = null, pod = null, kursor = "";
+  if (SZEROKO) canvas.addEventListener("pointerleave", () => { mysz = null; });
+  function podMysza() {
+    if (!SZEROKO) return;
+    let id = null, v = null;
+    if (!started || !mysz || !pcView()) E.over(null);
+    else {
+      const [x, y] = mysz;
+      if (E.over(...naEkran(x, y))) id = "ekran";
+      else if (!E.top() && !won) {
+        const b = [BTN.restart, BTN.sound, BTN.tow, BTN.berth].concat(hintOn() ? [BTN.hint] : []).find((q) => hit(q, x, y));
+        if (b) { id = "przycisk"; pod = b; }
+        else if ((v = pick(x, y))) id = "lodz";
+        else if (y > 780 && y < 1010 && state.berths.some((q, i) => q.type === "locked" && Math.abs(x - berthX(i)) < 50)) id = "cuma";
+      }
+    }
+    if (id !== "przycisk") pod = null;
+    for (const q of views) { const cel = q === v ? 1 : 0; if (cel || q.hov) q.hov = Math.abs(cel - (q.hov || 0)) < 0.02 ? cel : (q.hov || 0) + (cel - (q.hov || 0)) * 0.3; }
+    for (const k in BTN) { const q = BTN[k], cel = q === pod ? 1 : 0; q.hov = (q.hov || 0) + (cel - (q.hov || 0)) * 0.3; }
+    const ks = id ? "pointer" : "default"; if (ks !== kursor) { kursor = ks; canvas.style.cursor = ks; }
+  }
+  /* komputer: klawisze. Esc wstecz albo pauza, Enter/spacja główny przycisk, R od nowa, 1-3 dopalacze */
+  if (SZEROKO) window.addEventListener("keydown", (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !started || adBusy()) return;
+    const k = e.key.toLowerCase(), stuk = (b) => press(b.x, b.y);
+    if (k === "escape") { const r = E.back(); if (r === "pause" && !won) { sfx.pop(); E.open("settings"); } }
+    else if (k === "enter" || k === " ") { e.preventDefault(); audio(); if (parade && won) press(W / 2, H / 2); else E.enter(); }
+    else if (E.top() || won) return;
+    else if (k === "r") stuk(BTN.restart);
+    else if (k === "1") stuk(BTN.tow);
+    else if (k === "2") stuk(BTN.berth);
+    else if (k === "3" && hintOn()) stuk(BTN.hint);
+  });
   ["pointerup", "pointercancel"].forEach((t) => canvas.addEventListener(t, () => E.release()));
   canvas.addEventListener("pointerdown", (e) => {
     e.preventDefault();
@@ -3165,8 +3485,12 @@
     canvas.style.width = cw + "px";
     canvas.style.height = ch + "px";
     scale = Math.min(canvas.width / W, canvas.height / H);
+    if (pcView()) scale = canvas.height / PC.h;
+    window.UI.minPx = pcView() && ch < 950 ? 11 * canvas.height / ch : 0;      // napisy w małym oknie: co najmniej 11 px (ui.js, atLeast)
+    BERTH_Y = pcView() ? 920 : 876; LANE_TOP = pcView() ? 1076 : 1013;
+    for (const k in tileCache) delete tileCache[k];
     offX = (canvas.width - W * scale) / 2;
-    offY = (canvas.height - H * scale) / 2;
+    offY = pcView() ? -PC.y0 * scale : (canvas.height - H * scale) / 2;
     /* zmiana rozmiaru kasuje ustawienia kontekstu; „low” = szybkie paczki na Androidzie, a gładkość przy dużym zmniejszaniu
        dają gotowe pomniejszone kopie obrazków (ctx.drawImage na górze pliku) */
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "low";
@@ -3176,10 +3500,11 @@
     const view = [cw, ch, hudY].join("|"), moved = view !== lastView;
     lastView = view;
     if (started && state && moved) {
-      T.setSpread(tabletView() ? spreadX : null, tabletView() ? viewX0() : 0, tabletView() ? viewX1() : 900);
+      T.setSpread(tabletView() ? pierX : null, tabletView() ? viewX0() : 0, tabletView() ? viewX1() : 900, pcView());
       T.load(state, G.mapOf(state.level.map));
-      views.forEach((v) => { if (v.mode === "water") { v.x = bx2(v.b.x); v.y = by2(v.b.y); } });
-      decor = placeDecor().concat(placeIce());                       // obrót lub zmiana okna: ozdoby na nowo, bo pomosty się przesunęły
+      fit(state.boats);
+      views.forEach((v) => { if (v.mode === "water") { v.x = bx2(v.b.x); v.y = by2(v.b.y); } else if (v.mode === "berth") { v.x = berthX(state.berths.findIndex((q) => q.boat === v.b.id)); v.y = BERTH_Y; v.settle = -1; } });
+      decor = pcView() ? [] : placeDecor().concat(placeIce());                       // obrót lub zmiana okna: ozdoby na nowo, bo pomosty się przesunęły
     }
     if (started) warmTexts();
   }
@@ -3212,8 +3537,8 @@
   });
   window.addEventListener("pageshow", wakeBack); window.addEventListener("focus", wakeBack);
   if (CapApp && CapApp.addListener) CapApp.addListener("appStateChange", (st) => { if (st && st.isActive) wakeBack(); else loopsStale = true; });
-  const hash = /poziom=(\d+)/.exec(location.hash);
-  level = hash ? +hash[1] : META.level;
+  const hash = DEMO ? null : /poziom=(\d+)/.exec(location.hash);
+  level = hash ? +hash[1] : DEMO ? Math.min(META.level, DEMO_N) : META.level;
 
   let pending = 6;
   const ready = () => { --pending; if (window.Ladowanie) window.Ladowanie.krok(6 - pending, 6); if (pending === 0) { requestAnimationFrame(frame); if (window.Reklamy) setTimeout(() => window.Reklamy.start(), 1200); } };
@@ -3265,7 +3590,7 @@
       out.push({ text: tr("HOLOWNIK"), count: META.state.inv.tow, tone: "mint", icon: "tow", fn: () => { back_(); towMode = true; } });
     if (locked) {
       out.push({ text: tr("WOLNA CUMA"), tone: "butter", icon: "video", fn: () => { const st = state; E.ad(() => { if (st === state) { back_(); openBerth(); } }); } });
-      if (out.length < 3) out.push({ text: tr("WOLNA CUMA"), price: M_ITEMS.berth.price, tone: "lilac", icon: "berth",
+      if (out.length < 3 && !window.AHOY.bezReklam) out.push({ text: tr("WOLNA CUMA"), price: M_ITEMS.berth.price, tone: "lilac", icon: "berth",
         fn: META.coins >= M_ITEMS.berth.price ? () => E.open("confirm", { name: tr("Cuma"), price: M_ITEMS.berth.price, cur: "coin", item: "berth", fn: () => { if (META.payRescue()) { back_(); openBerth(); } } }) : null });
     }
     return out.slice(0, 3);
@@ -3275,23 +3600,30 @@
     meta: META, ctx, now: () => now, sfx, itemIcon, sailorIcon, sailorLook, szafaImg: () => (szReady ? szafa : null), obrotReady, warmImage, season: SEASON,
     bleed: () => bleedView(),
     tablet: () => tabletView(),
+    pc: () => pcView(),
     safeTop: () => hudY,
     spreadX,
-    view: () => ({ x0: bleedView() ? viewX0() : 0, x1: bleedView() ? viewX1() : W, y0: bleedView() ? -offY / scale : 0, y1: bleedView() ? (canvas.height - offY) / scale : H }),
+    view: () => pcView() ? { x0: naEkran(viewX0(), 0)[0], x1: naEkran(viewX1(), 0)[0], y0: 0, y1: H } : ({ x0: bleedView() ? viewX0() : 0, x1: bleedView() ? viewX1() : W, y0: bleedView() ? -offY / scale : 0, y1: bleedView() ? (canvas.height - offY) / scale : H }),
     /* sprite z atlasu wpasowany w szerokość w (ikony łodzi w profilu) */
     spriteFit(key, x, y, w) { const f = A.frames[key]; if (!f) return false; const s = w / f[2]; ctx.drawImage(atlas, f[0], f[1], f[2], f[3], x - w / 2, y - f[3] * s / 2, w, f[3] * s); return true; },
     draw: { round, label, button },
     act: {
       play: () => begin(),
-      next: () => { load(level + 1); begin(); },
+      next: () => { if (DEMO && level >= DEMO_N) { E.closeAll(); load(DEMO_N); E.open("home"); E.open("demo", {}); return; } load(level + 1); begin(); },
+      /* demo: ile ma poziomów, czy już przeszło, sklepy i start od początku */
+      /* zgoda na statystyki gry (null = pomiar wyłączony w tej wersji) */
+      pomiar: () => (PM.wlaczony ? PM.zgoda : null),
+      pomiarUstaw: (tak) => { PM.ustaw(tak, META.state.created, level); Mirror.teraz(); guardAt = now; },        // kopia od razu: wycofana zgoda nie może wrócić ze starej
+      pomiarReklama: (byla) => PM.reklama(byla),
+      demo: DEMO ? { n: DEMO_N, looks: DEMO.poziomy.map((p) => p.look), sklepy: DEMO.sklepy, koniec: demoKoniec, odNowa: () => { META.state.maxLevel = 1; load(1); begin(); } } : null,
       retry: () => { countLoss(); load(level, chKey); begin(); },
-      home: () => { countLoss(); const n = won && !challenge ? level + 1 : level; E.closeAll(); load(n); E.open("home"); if (!E.featurePopup(0.5)) E.promo(0.5); },
+      home: () => { countLoss(); const n = Math.min(won && !challenge ? level + 1 : level, DEMO_N || Infinity); E.closeAll(); load(n); E.open("home"); if (!E.featurePopup(0.5)) E.promo(0.5); },
       playChallenge: (key) => { load(level, key || true); begin(); },
       levelNow: () => level,
-      isHard: (n) => (KOLO ? G.koloSpec(n) : TIDE ? G.tideSpec(n) : G.levelSpec(n)).hard,
+      isHard: (n) => (KOLO ? G.koloSpec(n) : TIDE ? G.tideSpec(n) : specOf(n)).hard,
       /* Rejs: port poziomu n (w trybie koła brak portów) */
-      port: (n) => (KOLO || TIDE ? null : G.portOf(n)),
-      isFinale: (n) => !KOLO && !TIDE && G.isFinale(n),
+      port: (n) => (KOLO || TIDE || DEMO ? null : G.portOf(n)),
+      isFinale: (n) => !KOLO && !TIDE && !DEMO && G.isFinale(n),
       dek: (n) => DEK[n === "boja" && SEASON !== "swieta" ? "bojam" : n],   // choinka na boi tylko w święta
       inLevel: () => !E.has("home"),
       rescueOptions,
@@ -3307,7 +3639,7 @@
       openUrl: (url) => { if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) window.location.href = url; else window.open(url, "_blank", "noopener"); },
       vol: (kind) => (kind === "sound" ? (soundOn ? Math.sqrt(soundVol) : 0) : (musicOn ? Math.sqrt(musicVol) : 0)),
       setVol,
-      afterReset: () => { Mirror.reset(META.state); E.closeAll(); soundOn = META.setting("sound"); musicOn = META.setting("music") !== false; soundVol = 1; musicVol = 1; setLoopVols(); load(1); E.open("home"); },
+      afterReset: () => { if (!DEMO) Mirror.reset(META.state); E.closeAll(); soundOn = META.setting("sound"); musicOn = META.setting("music") !== false; soundVol = 1; musicVol = 1; setLoopVols(); load(1); E.open("home"); },
     },
   });
   /* start aplikacji: menu nad podglądem poziomu, a jeśli czeka nagroda dnia – kalendarz na wierzchu */
@@ -3336,13 +3668,14 @@
     sim(sec) { const dt = 1 / 30; for (let t = 0; t < sec; t += dt) { clockOffset += dt; now += dt; last = now; step(); if (challenge) tykaj(dt); update(dt); } },
     /* tylko do testów: narysuj klatkę od razu (działa też w schowanej karcie) */
     drawNow() { draw(); },
+    widok() { return { scale, offX, offY, pc: pcView() }; },
     /* tylko do testów: to samo co zejście w tło i zwykłe sprzątanie */
     release: () => releaseMemory(), tidy: () => tidyMemory(),
     get cg() { return CG; }, get mip() { return mipStat; },
     get state() { return state; }, get views() { return views; }, get level() { return level; }, get now() { return now; },
     get panel() { return E.stack.find((x) => x.type === "win" || x.type === "lose") || null; },
     get screens() { return E.stack.map((x) => x.type); },
-    meta: META, ekrany: E, begin: () => begin(),
+    meta: META, ekrany: E, pomiar: PM, begin: () => begin(),
     press, load: (n, ch) => { E.closeAll(); load(n, ch); }, get challenge() { return challenge; }, get dzien() { return { key: chKey, maxCum, czas, medal: medalTeraz() }; },
     tapId: (id) => tapBoat(views[id]), get hint() { return hint; }, tapHint: () => tapHint(), limit0: () => { hintsUsed = 0; }, get btn() { return BTN; },
   };

@@ -182,7 +182,8 @@
      medal i czas można potem poprawiać. Za medale w miesiącu nagrody od razu po wygranej, za 20 odznaka miesiąca do nicku. */
   /* Funkcje odkrywane po kolei (18.12, wzór z BTF): co poziom jedna nowa rzecz, zamiast wszystkiego od startu.
      Zamknięte są widoczne w porcie z kłódką i numerem poziomu. Dopalacze mają własne progi w ITEMS (3 i 5). */
-  const FEAT = { daily: 2, wheel: 3, quests: 4, event: 6, challenge: 7 };
+  /* demo na stronie studia (window.AHOY_DEMO): kilka poziomów, więc bez nagród dnia, zadań, koła, eventu i poziomu dnia */
+  const FEAT = root.AHOY_DEMO ? { daily: 999, wheel: 999, quests: 999, event: 999, challenge: 999 } : { daily: 2, wheel: 3, quests: 4, event: 6, challenge: 7 };
   const DZIEN = { unlock: FEAT.challenge, coins: 15, xp: 80, cel: 20, kroki: [{ at: 5, coins: 25 }, { at: 10, item: "tow", n: 1 }, { at: 15, coins: 50, item: "berth", n: 1 }, { at: 20, odznaka: true }] };
   /* nagrody za miejsce w rankingu dnia (30.12, Rafał): podium dostaje perły, a dopóki perły są wyłączone, monety. Od 20 graczy, bo przy
      siedmiu dostawałby każdy. „Procent” to najlepsza część graczy poza dziesiątką. Korona przy nicku zwycięzcy przez dobę od odbioru */

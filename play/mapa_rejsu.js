@@ -202,7 +202,7 @@
     function plate(i, st, cam, vw, L) {
       const p = isle(i), y = p.y - cam + 76, tone = st === "done" ? P.mint : st === "now" ? P.butter : P.sky;
       if (y < vw.y0 - 60 || y > vw.y1 + 60) return;
-      const t = env.name(i), w = Math.min(372, U.measure(t, 28) + 84), x = clamp(p.x, w / 2 + 16, W - w / 2 - 16);
+      const t = env.name(i), w = Math.min(window.UI.minPx ? 480 : 372, U.measure(t, 28) + 84), x = clamp(p.x, w / 2 + 16, W - w / 2 - 16);
       U.pill(x - w / 2, y - 27, w, 54, st === "far" || st === "next" ? "#E6EEFA" : "#FFFFFF", P.outline);
       if (st === "done") { U.dotS(x - w / 2 + 28, y, 17, tone[1]); I.check(x - w / 2 + 28, y + 1, 16, "#FFFFFF"); }
       else if (st === "now") { U.dotS(x - w / 2 + 28, y, 17, tone[1]); U.text(String(i + 1), x - w / 2 + 28, y + 2, 23, P.ink); }
