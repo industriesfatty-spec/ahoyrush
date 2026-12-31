@@ -286,11 +286,11 @@
       route(L.v, cam, vw, o.maxPort);
       for (let i = b; i >= a; i--) port(i, o.stateOf(i), cam, vw, L);
       weather(cam, vw);
+      clouds(cam, vw);                                                                          // pod tabliczkami: obłok nie zasłania nazwy ani numeru portu (31.12)
       for (let i = b; i >= a; i--) plate(i, o.stateOf(i), cam, vw, L);
       { const p = at(0), y = p[1] - cam; if (y < vw.y1 + 200) image(env.dek("boja"), p[0] - 120, y + 40 + Math.sin(T * 1.9) * 5, 84); }
       boat(L.v, cam, k < 1 ? speed : 0, o.color, dt);
       if (T - L.rejoice < 2.4) { const p = at(L.v); U.sparkles(p[0], p[1] - cam - 30, 150, 110, 14, "#FFF3A0"); }
-      clouds(cam, vw);
       /* przewijanie palcem; krótkie stuknięcie wybiera port */
       env.hit("mapa", vw.x0, vw.y0, vw.x1 - vw.x0, vw.y1 - vw.y0 - CARD, () => {}, {
         move(x, y) {

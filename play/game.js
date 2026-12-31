@@ -180,7 +180,7 @@
     const m = /[?&]safe=(\d+)/.exec(location.search);
     let css = m ? +m[1] : safeProbe.getBoundingClientRect().height;
     safeSrc = m ? "url" : "env";
-    if (!m && css < 1 && IS_IOS) {
+    if (!m && css < 1 && IS_IOS && !window.AHOY_WEB) {      // w przeglądarce wycięcie zasłania już jej pasek
       const w = Math.min(screen.width, screen.height), h = Math.max(screen.width, screen.height), t = IOS_TOP[w + "x" + h];
       if (t && window.innerHeight > window.innerWidth) { css = t; safeSrc = "tab"; }
     }
@@ -219,7 +219,7 @@
      a cumy, łodzie i pomosty rozsuwają się na boki bez rozciągania sprite'ów. Telefon i pulpit bez zmian. */
   /* komputer (30.12): szerokie okno ma własny widok, jedna plansza na całe okno; tylko w wersji przeglądarkowej (?waski wyłącza) */
   const SZEROKO = !!window.AHOY_WEB && !/[?&]waski\b/.test(location.search), SPREAD_MAX = 1500, SPREAD_PC = 1220;
-  if (SZEROKO && window.matchMedia && window.matchMedia("(pointer: fine)").matches) window.AHOY_MYSZ = true;      // „Kliknij” zamiast „Stuknij”
+  if (SZEROKO && (window.AHOY_URZADZENIE ? window.AHOY_URZADZENIE === "desktop" : window.matchMedia && window.matchMedia("(pointer: fine)").matches)) window.AHOY_MYSZ = true;      // „Kliknij” zamiast „Stuknij”
   const tabletView = () => {
     const a = canvas.width / Math.max(1, canvas.height);
     return a > 0.62 && (a <= 0.85 || SZEROKO);
@@ -370,6 +370,17 @@
     /* sprawdzane tu, na samym początku: zaraz potem gra zakłada nowy zapis i pamięć już nigdy nie wygląda na pustą */
     let had = true; try { had = !!(localStorage.getItem(KEY) || localStorage.getItem(COPY)); } catch (e) { /* brak dostępu */ }
     let timer = 0, copied = 0, known = had;
+    /* gra otwarta w dwóch kartach przeglądarki (31.12): starsza karta kasowała postęp z nowszej. Karta, która dowie się o cudzym zapisie,
+       przestaje pisać, a gdy gracz do niej wróci, wczytuje się od nowa z aktualnym postępem. */
+    let obca = false, moj = null;
+    const localStorageTekst = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    if (window.AHOY_WEB) {
+      const odswiez = () => { if (obca && !document.hidden) location.reload(); };
+      window.addEventListener("storage", (e) => { if (e.key === KEY && e.newValue) obca = e.newValue !== moj; });
+      window.addEventListener("focus", odswiez);
+      window.addEventListener("pointerdown", (e) => { if (obca) { e.stopPropagation(); odswiez(); } }, true);
+      document.addEventListener("visibilitychange", odswiez);
+    }
     const good = (x) => x && typeof x === "object" && Number.isFinite(x.maxLevel) && Number.isFinite(x.coins);
     const OTHER = ["przystan_lang", "przystan_arena", "przystan_pomiar"], REST = KEY + "_inne";        // wybory gracza poza zapisem gry
     const flush = () => {
@@ -384,12 +395,14 @@
     return {
       load() {
         const v = store.get(KEY, null);
+        moj = localStorageTekst(KEY);
         if (good(v)) { store.set(COPY, v); return v; }
         const c = store.get(COPY, null);
         return good(c) ? c : v;
       },
       save(v) {
-        store.set(KEY, v);
+        if (obca) return;                              // nowszy postęp zapisała inna karta: nie nadpisujemy go
+        store.set(KEY, v); moj = JSON.stringify(v);
         if (Date.now() - copied > 60000) { copied = Date.now(); store.set(COPY, v); }
         if (pref && !timer) timer = setTimeout(flush, 3000);
       },
@@ -424,6 +437,8 @@
   const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   /* wersja na strony i portale z grami (app/kopiuj_web.js wpisuje AHOY_WEB do index.html): jak w sklepie, bez prototypów i narzędzi testowych */
   const WEB = !!window.AHOY_WEB, DEV = !NATIVE && !WEB;
+  /* wymagania konkretnego portalu (ustawia łącznik z app/portale); w aplikacji i na linku puste */
+  const ZASADY = (WEB && window.AHOY_ZASADY) || {};
   /* DEMO na stronę studia (30.12, Rafał: „po 5 lvl i for more play on”): kilka wybranych poziomów kampanii, każdy w innym świecie, a po ostatnim
      okienko ze sklepami. Listę i linki wpisuje app/kopiuj_web.js --demo z app/demo.json; osobny zapis (_demo), żeby nie ruszać pełnej wersji pod tym samym adresem */
   const DEMO = (WEB && window.AHOY_DEMO) || null, DEMO_N = DEMO ? DEMO.poziomy.length : 0;
@@ -585,6 +600,7 @@
     musicBus.gain.setTargetAtTime(musicOn ? MUSIC_VOL * musicVol : 0, duckUntil, 0.8);
   }
   function tone(freq, dur, type, vol, slide, delay) {
+    if (ZASADY.bezSyntezy) return;
     const a = audio();
     if (!a) return;
     const t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain();
@@ -658,6 +674,7 @@
      przegranej, tylko otwiera się darmowa cuma (1–7 za każdym razem, 8–10 raz na poziom). Nie liczy się jako dopalacz. */
   const SAFE_LEVEL = 10;
   let freeBerths = 0;
+  let filmRatunek = false;                     // po przegranej wzięto już cumę za reklamę (portal pozwala raz na podejście)
   let lastAct = 0;                             // ostatnie stuknięcie łodzi (podpowiedź rączką po chwili wahania)
   /* łódź, którą warto teraz stuknąć: wolna, w kolorze marynarzy z przodu kolejki, bez czekającej już łodzi tego koloru */
   function hintBoat() {
@@ -756,7 +773,7 @@
     towMode = false;
     usedBoost = false;
     hint = null; hintsUsed = 0; placeButtons();
-    freeBerths = 0;
+    freeBerths = 0; filmRatunek = false;
     lastAct = now;
     won = false;
     lost = false;
@@ -2954,6 +2971,7 @@
     U.shadowed(6, 3, "rgba(44,53,102,0.3)", () => { ctx.fillStyle = "#FFFFFF"; ctx.beginPath(); ctx.arc(x, y, 27, 0, 7); ctx.fill(); }, [["c", x, y, 27]]);
     ctx.fillStyle = n > 0 ? (ready ? P.mint[1] : P.sky[1]) : P.butter[1]; ctx.beginPath(); ctx.arc(x, y, 22, 0, 7); ctx.fill();
     if (n > 0) U.text(String(n), x, y + 1, 26, "#FFFFFF");
+    else if (adIfZero && ZASADY.znakAD && !window.AHOY.bezReklam) U.text("AD", x, y + 1, 21, "#FFFFFF");
     else if (adIfZero && !window.AHOY.bezReklam) I.play(x + 2, y, 13, "#FFFFFF");
     else U.text("+", x, y, 32, "#FFFFFF");
   }
@@ -3450,9 +3468,15 @@
     const ks = id ? "pointer" : "default"; if (ks !== kursor) { kursor = ks; canvas.style.cursor = ks; }
   }
   /* komputer: klawisze. Esc wstecz albo pauza, Enter/spacja główny przycisk, R od nowa, 1-3 dopalacze */
+  /* gra w ramce na cudzej stronie: kółko i klawisze przewijania nie ruszają tamtej strony (31.12: Firefox i Safari przewijały) */
+  if (WEB) {
+    window.addEventListener("wheel", (e) => { if (!e.ctrlKey) e.preventDefault(); }, { passive: false });
+    window.addEventListener("keydown", (e) => { if (/^(Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home|End)$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(input|textarea|select)$/i.test(e.target.tagName || "")) e.preventDefault(); });
+  }
   if (SZEROKO) window.addEventListener("keydown", (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !started || adBusy()) return;
     const k = e.key.toLowerCase(), stuk = (b) => press(b.x, b.y);
+    if (k === "escape" && ZASADY.bezEsc) return;
     if (k === "escape") { const r = E.back(); if (r === "pause" && !won) { sfx.pop(); E.open("settings"); } }
     else if (k === "enter" || k === " ") { e.preventDefault(); audio(); if (parade && won) press(W / 2, H / 2); else E.enter(); }
     else if (E.top() || won) return;
@@ -3464,6 +3488,7 @@
   ["pointerup", "pointercancel"].forEach((t) => canvas.addEventListener(t, () => E.release()));
   canvas.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    if (WEB) window.focus();      // gra w ramce na portalu: preventDefault zabiera jej fokus, a bez niego nie działają klawisze
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* stary WebView */ }
     const r = canvas.getBoundingClientRect(), k = canvas.width / r.width;
     press(((e.clientX - r.left) * k - offX) / scale, ((e.clientY - r.top) * k - offY) / scale);
@@ -3589,11 +3614,16 @@
     if (META.has("tow") && state.berths[0].boat === null)
       out.push({ text: tr("HOLOWNIK"), count: META.state.inv.tow, tone: "mint", icon: "tow", fn: () => { back_(); towMode = true; } });
     if (locked) {
-      out.push({ text: tr("WOLNA CUMA"), tone: "butter", icon: "video", fn: () => { const st = state; E.ad(() => { if (st === state) { back_(); openBerth(); } }); } });
-      if (out.length < 3 && !window.AHOY.bezReklam) out.push({ text: tr("WOLNA CUMA"), price: M_ITEMS.berth.price, tone: "lilac", icon: "berth",
+      if (!(ZASADY.ratunekRaz && filmRatunek)) out.push({ text: tr("WOLNA CUMA"), tone: "butter", icon: "video", fn: () => { const st = state; E.ad(() => { if (st === state) { filmRatunek = true; back_(); openBerth(); } }); } });
+      if (out.length < 3 && !window.AHOY.bezReklam) out.push({ text: tr("Cuma").toUpperCase(), price: M_ITEMS.berth.price, tone: "lilac", icon: "berth",
         fn: META.coins >= M_ITEMS.berth.price ? () => E.open("confirm", { name: tr("Cuma"), price: M_ITEMS.berth.price, cur: "coin", item: "berth", fn: () => { if (META.payRescue()) { back_(); openBerth(); } } }) : null });
     }
     return out.slice(0, 3);
+  }
+  /* portal z reklamami między poziomami (Reklamy.przerwa jest tylko w jego łączniku): przejście dalej czeka, aż reklama się skończy */
+  function przerwa(miejsce, dalej) {
+    const R = window.Reklamy, st = state;
+    if (R && R.przerwa) R.przerwa(miejsce, level, () => { guardAt = now; if (st === state) dalej(); }); else dalej();
   }
   function countLoss() { if (lost) { if (!challenge) META.loseLevel(); lost = false; } }
   const E = window.Ekrany({
@@ -3609,15 +3639,15 @@
     draw: { round, label, button },
     act: {
       play: () => begin(),
-      next: () => { if (DEMO && level >= DEMO_N) { E.closeAll(); load(DEMO_N); E.open("home"); E.open("demo", {}); return; } load(level + 1); begin(); },
+      next: () => { if (DEMO && level >= DEMO_N) { E.closeAll(); load(DEMO_N); E.open("home"); E.open("demo", {}); return; } przerwa("level_completed", () => { load(level + 1); begin(); }); },
       /* demo: ile ma poziomów, czy już przeszło, sklepy i start od początku */
       /* zgoda na statystyki gry (null = pomiar wyłączony w tej wersji) */
       pomiar: () => (PM.wlaczony ? PM.zgoda : null),
       pomiarUstaw: (tak) => { PM.ustaw(tak, META.state.created, level); Mirror.teraz(); guardAt = now; },        // kopia od razu: wycofana zgoda nie może wrócić ze starej
       pomiarReklama: (byla) => PM.reklama(byla),
       demo: DEMO ? { n: DEMO_N, looks: DEMO.poziomy.map((p) => p.look), sklepy: DEMO.sklepy, koniec: demoKoniec, odNowa: () => { META.state.maxLevel = 1; load(1); begin(); } } : null,
-      retry: () => { countLoss(); load(level, chKey); begin(); },
-      home: () => { countLoss(); const n = Math.min(won && !challenge ? level + 1 : level, DEMO_N || Infinity); E.closeAll(); load(n); E.open("home"); if (!E.featurePopup(0.5)) E.promo(0.5); },
+      retry: () => przerwa("level_failed", () => { countLoss(); load(level, chKey); begin(); }),
+      home: () => przerwa("menu", () => { countLoss(); const n = Math.min(won && !challenge ? level + 1 : level, DEMO_N || Infinity); E.closeAll(); load(n); E.open("home"); if (!E.featurePopup(0.5)) E.promo(0.5); }),
       playChallenge: (key) => { load(level, key || true); begin(); },
       levelNow: () => level,
       isHard: (n) => (KOLO ? G.koloSpec(n) : TIDE ? G.tideSpec(n) : specOf(n)).hard,

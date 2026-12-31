@@ -158,7 +158,7 @@
     /* o: align, weight, max, stroke, sw, shadow (kolor cienia pod literami, jak wytłoczenie) */
     function text(t, x, y, size, color, o) {
       o = o || {};
-      size = atLeast(size);
+      if (!o.gotowy) size = atLeast(size);                       // wrap dobrał już rozmiar
       const g = c(), s = o.max ? fit(t, o.max, size, o.weight) : size;
       g.font = font(s, o.weight);
       g.textAlign = o.align || "center";
@@ -309,13 +309,15 @@
         if (line) out.push(line);
         return out;
       };
-      const big = atLeast(size);
-      let lines = lam(big);
+      let big = atLeast(size), lines = lam(big);
+      /* o.pas = [góra, dół]: powiększony opis rośnie tylko tyle, ile zmieści się między nazwą a przyciskiem (31.12, telefon w poziomie) */
+      if (big > size && o.pas) while (big > size && (lines.length - 1) * Math.max(lineH, big * 1.12) + big > o.pas[1] - o.pas[0]) lines = lam(big = Math.max(size, big - 1));
       if (big > size) {                                          // powiększony opis: odstęp linii rośnie z nim, a całość zostaje na tym samym środku
         const n0 = lam(size).length, lh = Math.max(lineH, big * 1.12);
         y -= ((lines.length - 1) * lh - (n0 - 1) * lineH) / 2; lineH = lh; size = big;
+        if (o.pas) y = Math.max(o.pas[0] + big / 2, Math.min(y, o.pas[1] - big / 2 - (lines.length - 1) * lh));
       }
-      lines.forEach((l, i) => text(l, x, y + i * lineH, size, color, Object.assign({ weight: 800 }, o)));
+      lines.forEach((l, i) => text(l, x, y + i * lineH, size, color, Object.assign({ weight: 800, gotowy: true }, o)));
       return lines.length;
     }
 
@@ -702,7 +704,9 @@
     I.scroll = (x, y, s) => { if (!ico("zadania", x, y, s * 1.95)) vec.scroll(x, y, s); };
     /* reklama: ikona 3D (klaps filmowy; czerwony ekranik z trójkątem za bardzo przypominał YouTube) zamiast płaskiej białej kostki; z kolorem (col) zostaje wektor */
     const videoVec = I.video;
-    I.video = (x, y, s, col) => { if (window.AHOY && window.AHOY.bezReklam) { I.gift(x, y, s * 1.15); return; } if (col || !ico("reklama", x, y + s * 0.04, s * 2.5)) videoVec(x, y, s, col); };
+    I.video = (x, y, s, col) => { if (window.AHOY && window.AHOY.bezReklam) { I.gift(x, y, s * 1.15); return; } if (col || !ico("reklama", x, y + s * 0.04, s * 2.5)) videoVec(x, y, s, col);
+      /* portal wymaga napisu przy każdej reklamie: „AD” na klapsie w miejscu gwiazdki */
+      else if (window.AHOY_ZASADY && window.AHOY_ZASADY.znakAD) { const g = c(); g.fillStyle = "#1F2A5C"; rr(x - s * 0.72, y - s * 0.02, s * 1.62, s * 1.0, s * 0.2); g.fill(); text("AD", x + s * 0.09, y + s * 0.52, s * 1.05, "#FFFFFF", { weight: 900, drop: false }); } };
     I.storm = (x, y, s, flash) => {
       if (!ico("burza", x, y + s * 0.22, s * 2.15)) { vec.storm(x, y, s, flash); return; }
       if (flash) { const g = c(); g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = 0.55; ico("burza", x, y + s * 0.22, s * 2.15); g.restore(); }
@@ -801,7 +805,7 @@
     /* czas poziomu: 0:07, 1:24, 12:05 */
     const czas = (t) => { const n = Math.max(0, Math.floor(t)); return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0"); };
 
-    return { P, FONT, font, ico, czas, rr, shadowed, vgrad, fit, text, title, titleW, fitTitle, measure, wrap, panel, well, tile, ribbon, pill, bar, shine, rays, glow, sparkles,
+    return { P, FONT, font, ico, czas, rr, shadowed, vgrad, fit, text, title, titleW, fitTitle, atLeast, measure, wrap, panel, well, tile, ribbon, pill, bar, shine, rays, glow, sparkles,
              chunky, roundChunky, dot, I, clamp, put, dotS, ovalS, glowS, layer, tidy, release };
   }
   root.UI = UI;

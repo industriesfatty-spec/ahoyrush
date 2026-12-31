@@ -87,6 +87,13 @@
       U.title(t, 170, 86, 62, { align: "left", max: pc() ? 700 : max });
       kon();
     }
+    /* napis po lewej i po prawej w jednym wierszu: lewy dostaje tyle miejsca, ile zostawi prawy (31.12: w małym oknie powiększone napisy wchodziły na siebie) */
+    function wiersz(l, lx, r, rx, y, ls, lc, rs, rc, o) {
+      o = o || {};
+      const s = U.text(r, rx, y, rs, rc, Object.assign({ align: "right", max: 220 }, o.r)), g = c();
+      const pw = g.measureText(r).width;                          // krój został po narysowaniu prawego napisu
+      U.text(l, lx, y, ls, lc, Object.assign({ align: "left" }, o.l, { max: Math.min((o.l && o.l.max) || 9999, rx - pw - Math.max(16, s * 0.6) - lx) }));
+    }
     const naEkr = (x, y) => [HT.dx + x * HT.k, HT.dy + y * HT.k];
     const PCK = 1.3;                                             // o tyle większe są na komputerze liczniki i ikony przy brzegach
     function hit(id, x, y, w, h, fn, drag) { if (fn) hits.push({ id, x: HT.dx + x * HT.k, y: HT.dy + y * HT.k, w: w * HT.k, h: h * HT.k, fn, drag }); }
@@ -144,7 +151,7 @@
         if (o.pearl) I.pearl(x + w - pw + 10, y + dy + h / 2, 15); else I.coin(x + w - pw + 10, y + dy + h / 2, 17);
         U.text(String(o.price), x + w - pw / 2 + 6, y + dy + h / 2 + 2, 30, "#FFFFFF", { stroke: t[2], sw: 7 });
       }
-      if (o.icon) { const iw = o.iconW || 58; tx += iw / 2; const ix = x + w / 2 - Math.min(room, U.titleW(label, size)) / 2 - iw / 2; o.icon(o.price !== undefined ? ix - 60 : Math.max(x + w / 2 - room / 2 - 10, ix), y + dy + h / 2); }      // długi napis: ikona razem z nim na środku, z marginesem po bokach
+      if (o.icon) { const iw = o.iconW || 58; tx += iw / 2; const ix = x + w / 2 - Math.min(room, U.titleW(label, U.atLeast(size))) / 2 - iw / 2; o.icon(o.price !== undefined ? ix - 60 : Math.max(x + w / 2 - room / 2 - 10, ix), y + dy + h / 2); }      // długi napis: ikona razem z nim na środku, z marginesem po bokach
       U.title(label, tx, cy - 2, size, { sw: Math.max(8, size * 0.24), depth: Math.max(3, size * 0.09), max: room, fill: ["#FFFFFF", "#FFF2B0"] });
       if (o.sub) U.text(o.sub, x + w / 2, y + dy + h / 2 + 26, 23, "#FFFFFF", { weight: 800, max: w - 50, stroke: t[2], sw: 5, drop: false });
       hit(id, x, y, w, h + 12, o.fn);
@@ -159,8 +166,9 @@
         I.coin(x + w / 2 - 44, top + my, 22);
         U.title(String(M.FREE_COINS.amount), x + w / 2 + 22, top + my - 2, 48, { sw: 10, depth: 4 });
         if (!bez) {
-          I.play(x + w / 2 - 50, top + 80, 11, "#FFFFFF");
-          U.text(TX("reklama"), x + w / 2 + 8, top + 80, 22, "#FFFFFF", { stroke: t[2], sw: 6 });
+          const nap = U.measure(TX("reklama"), 22), znak = nap < 105;      // małe okno: napis urósł, więc zostaje sam, na środku
+          if (znak) I.play(x + w / 2 - 50, top + 80, 11, "#FFFFFF");
+          U.text(TX("reklama"), x + w / 2 + (znak ? 8 : 0), top + 80, 22, "#FFFFFF", { stroke: t[2], sw: 6, max: w - 30 });
         }
       } else U.title(TX("JUTRO"), x + w / 2, top + h / 2 - 4, 36, { sw: 8, depth: 3, max: w - 30 });
       g.restore();
@@ -994,7 +1002,7 @@
       g.restore();
       g.restore();
       /* napis na górnej krawędzi kafla, czas / „Odbierz!” na dolnej: całość mieści się nad barierką */
-      U.title(TX("ŚWIĘTA"), x, y - h / 2 + 2, 26, { sw: 9, depth: 4, fill: ["#FFFFFF", "#FFE45C"] });
+      U.title(TX("ŚWIĘTA"), x, y - h / 2 + (window.UI.minPx ? 10 : 2), 26, { sw: 9, depth: 4, fill: ["#FFFFFF", "#FFE45C"] });
       if (hot) U.dot(x + w / 2 + 2, y - 4, ev.ready, P.mint);
       sideLabel(x, y + h / 2 + 2, hot ? TX("Odbierz!") : FX.days(ev.daysLeft), hot);
       hit("event", x - w / 2 - 8, y - h / 2 - 20, w + 16, h + 44, () => open("event"));
@@ -1096,7 +1104,7 @@
         g.fillStyle = U.vgrad(y + 30, y + 240, unl ? tone[0] : P.grey[0], "#FFFFFF"); g.beginPath(); g.arc(200, y + 125, 88, 0, 7); g.fill();
         if (unl) env.itemIcon(id, 200, y + 118, 1.0); else U.title("?", 200, y + 122, 96, { sw: 14, depth: 6 });
         U.text(unl ? it.name : TX("Niespodzianka"), 318, y + 56, 40, P.ink, { align: "left" });
-        U.wrap(unl ? it.about : TX("Nowy dopalacz. Zobaczysz, co potrafi, gdy go odblokujesz."), 318, y + 104, 460, 24, P.ink2, 32, { align: "left" });
+        U.wrap(unl ? it.about : TX("Nowy dopalacz. Zobaczysz, co potrafi, gdy go odblokujesz."), 318, y + 104, 460, 24, P.ink2, 32, { align: "left", pas: [y + 84, y + 170] });
         U.pill(150, y + 214, 100, 40, P.cream2);
         U.text("× " + M.state.inv[id], 200, y + 235, 26, P.ink, { weight: 900 });
         const two = unl && A.perly && it.pearls;         // podpowiedź także za perły (prototyp)
@@ -1205,8 +1213,7 @@
       const se = M.season();
       U.tile(x, y, w, h, { r: 34, tone: P.lilac });
       I.calendar(x + 64, y + 58, 34);
-      U.text(se.name, x + 120, y + 44, 30, P.ink, { align: "left", max: w - 340 });
-      U.text(se.active ? FX.seasonLeft(se.daysLeft) : TX("Sezon zakończony"), x + w - 30, y + 44, 22, P.lilac[2], { align: "right", weight: 800, max: 220 });
+      wiersz(se.name, x + 120, se.active ? FX.seasonLeft(se.daysLeft) : TX("Sezon zakończony"), x + w - 30, y + 44, 30, P.ink, 22, P.lilac[2], { r: { weight: 800, max: 220 } });
       const nx = se.next;
       U.bar(x + 120, y + 84, w - 300, 28, se.frac, P.butter);
       I.star(x + 120 + (w - 300) + 26, y + 98, 22, P.butter[1], P.butter[2]);
@@ -1275,10 +1282,16 @@
       g.restore();
     }
     /* kafel odznaki: medal w kolorze stopnia, pięć gwiazdek, nazwa na środku między gwiazdkami a przyciskiem / paskiem postępu */
+    /* nazwa na dwie możliwie równe linie */
+    function naDwie(t) {
+      const w = t.split(" "); let naj = null, best = 1e9;
+      for (let i = 1; i < w.length; i++) { const a = w.slice(0, i).join(" "), b = w.slice(i).join(" "), m = Math.max(a.length, b.length); if (m < best) { best = m; naj = [a, b]; } }
+      return naj;
+    }
     function badgeTile(b, x, y, w, h, o) {
       o = o || {};
       /* medal mniejszy i wyżej: nazwa i opis nie mogą dotykać przycisku z monetą (Rafał 21.12: „Passa” nachodziła na +50 w Profilu) */
-      const g = c(), tier = b.tier, tone = TIER[tier], cx = x + w / 2, R = Math.min(o.about ? 61 : 46, w * 0.31), cy = y + 16 + R;
+      const g = c(), tier = b.tier, tone = TIER[tier], cx = x + w / 2, ciasno = o.about && window.UI.minPx, R = Math.min(ciasno ? 54 : o.about ? 61 : 46, w * 0.31), cy = y + 16 + R;
       U.tile(x, y, w, h, { r: 30, glow: b.ready ? "rgba(255,194,61," + (0.6 + 0.4 * Math.sin(now() * 6)) + ")" : null });
       if (b.ready) U.rays(cx, cy, R * 1.65, "rgba(255,226,140,0.7)", 10, 0.7);
       /* medal: sześciokąt w kolorze stopnia */
@@ -1294,10 +1307,12 @@
       g.save(); if (!tier) g.globalAlpha = 0.6; badgeIcon(b.id, cx, cy, R * 0.57); g.restore();
       const sy = cy + R + 18, st = Math.min(26, (w - 40) / 4.6);
       for (let i = 0; i < b.max; i++) I.star(cx + (i - (b.max - 1) / 2) * st, sy, st * 0.44, i < tier ? P.butter[1] : "#E3E6EF", i < tier ? P.butter[2] : null);
-      const by = y + h - 66, ny = o.about ? sy + 37 : (sy + 12 + by) / 2;      // 21.12 (Rafał: „za dużo miejsca między paskiem a napisem”): większy medal i napisy wypełniają kafel, pasek tuż pod opisem
+      const by = y + h - 66, ny = o.about ? sy + (ciasno ? 47 : 37) : (sy + 12 + by) / 2;      // 21.12 (Rafał: „za dużo miejsca między paskiem a napisem”): większy medal i napisy wypełniają kafel, pasek tuż pod opisem
       const mal = window.UI.minPx ? 5 : 0;                        // małe okno: napisy są większe, więc rozsuwamy je w dół
-      U.title(b.name, cx, ny + mal, o.about ? 27 : 24, { max: w - 22, sw: 6, depth: 2 });
-      if (o.about) U.text(b.about, cx, ny + 33 + mal * 1.4, 21, P.ink2, { weight: 800, max: w - 18 });
+      const dwie = !o.about && b.name.includes(" ") && U.titleW(b.name, 24) > (w - 22) * 1.15 ? naDwie(b.name) : null;
+      if (dwie) dwie.forEach((l, i) => U.title(l, cx, ny + mal / 2 + (i ? 13 : -13), U.atLeast(23) > 28 ? 17 : 23, { max: w - 26, sw: 5, depth: 2 }));      // długa nazwa: dwie linie zamiast drobnego druku
+      else U.title(b.name, cx, ny + mal, o.about ? 27 : 24, { max: w - 22, sw: 6, depth: 2 });
+      if (o.about) U.text(b.about, cx, ny + (ciasno ? 37 : 33) + mal * 1.4, 21, P.ink2, { weight: 800, max: w - 18 });
       const skadB = naEkr(cx, cy);
       if (b.ready) {
         button("bd" + b.id, x + 14, by, w - 28, 54, P.butter, "+" + b.reward, { size: 26, icon: (ix, iy) => I.coin(ix, iy, 15), iconW: 34, fn: () => {
@@ -1348,9 +1363,10 @@
       U.ribbon(450, y - 64, 600, TX(d.hard ? "TRUDNY ZALICZONY!" : "REJS UDANY!"), hardT, 48);
       let kon = szer ? blokStart(450, y + 60, 40, y + 76, 1.06) : PUSTO;
       U.text(FX.level(d.level) + (d.czas && d.czas.czas ? "  •  " + U.czas(d.czas.czas) : ""), 450, y + 96, szer ? 42 : 32, szer ? P.ink : P.ink2);
+      const polW = g.measureText(FX.level(d.level) + (d.czas && d.czas.czas ? "  •  " + U.czas(d.czas.czas) : "")).width / 2;
       if (d.gifts) {
         const pk = back(clamp(since(s, 0.9) / 0.35, 0, 1));
-        g.save(); g.translate(716, y + 92); g.rotate(0.1); g.scale(pk, pk);
+        g.save(); g.translate(Math.max(716, 450 + polW + 102), y + 92); g.rotate(0.1); g.scale(pk, pk);      // plakietka zawsze za czasem, też gdy napis jest długi
         U.pill(-82, -30, 164, 60, P.peach[1], true);
         I.gift(-44, 0, 22, P.butter);
         U.text("+" + d.gifts, 22, 2, 32, "#FFFFFF", { stroke: P.outline, sw: 8, drop: false });
@@ -2044,7 +2060,7 @@
       /* droga do odznaki */
       const oy = y + 650, mi = Number(d.mies.slice(5)) - 1, pk = easeOut(pop(1.0, 0.6)), od = d.pierwsza ? d.ile - 1 : d.ile;
       U.tile(90, oy, 720, 156, { r: 34, tone: P.sky }); krag(odzPic(mi), 172, oy + 78, 128);
-      U.text(FX.odznakaMies(mi), 256, oy + 46, 32, P.ink, { align: "left", max: 390 }); U.text(FX.zIlu(Math.min(d.ile, d.cel), d.cel), 780, oy + 46, 32, P.sky[2], { align: "right", max: 140 });
+      wiersz(FX.odznakaMies(mi), 256, FX.zIlu(Math.min(d.ile, d.cel), d.cel), 780, oy + 46, 32, P.ink, 32, P.sky[2], { l: { max: 390 }, r: { max: 140 } });
       U.bar(256, oy + 86, 524, 36, Math.min(1, (od + (d.ile - od) * pk) / d.cel), P.butter);
       /* nagroda raz na dzień; przy poprawianiu najlepszy wynik */
       const ny = y + 872;
@@ -2142,10 +2158,11 @@
         g.fillStyle = U.vgrad(y, y + 380, "#F4FBFF", "#CFEBFF"); U.rr(x0, y, x1 - x0, 500, 50); g.fill();
       }
       const big = M.portBig(i) && st !== "done";
-      U.text(FX.portNo(i + 1) + (big ? "  •  " + TX("WIELKA SKRZYNIA") : ""), 56, y + 50, 26, big ? P.lilac[2] : tone[2], { align: "left", weight: 900 });
-      U.title(portName(p), 54, y + 100, 50, { align: "left", max: 560 });
+      const wyz = window.UI.minPx ? 12 : 0;                      // małe okno: większe napisy, więc numer portu wyżej, a nazwa ciut niżej
+      U.text(FX.portNo(i + 1) + (big ? "  •  " + TX("WIELKA SKRZYNIA") : ""), 56, y + 50 - wyz, 26, big ? P.lilac[2] : tone[2], { align: "left", weight: 900 });
+      U.title(portName(p), 54, y + 100 + wyz / 3, 50, { align: "left", max: 560 });
       const right = st === "done" ? TX("Zdobyty") : st === "now" ? done + " / 20" : FX.lvlShort(p.from);
-      U.text(right, 846, y + 50, 28, tone[2], { align: "right", weight: 900 });
+      U.text(right, 846, y + 50 - wyz, 28, tone[2], { align: "right", weight: 900 });
       if (st === "now") {
         const bw = 640, k = clamp(done / 20, 0, 1);
         U.bar(56, y + 146, bw, 34, k, P.mint);
@@ -2545,7 +2562,7 @@
       const end = popup(s, y, h, TX("ZADANIA DNIA"), P.sky, { rw: 560, w: 1120 });
       U.pill(240, y + 82, 420, 54, P.cream2);
       I.clock(284, y + 108, 21);
-      U.text(FX.newIn(untilMidnight()), 476, y + 111, 27, P.ink, { weight: 900 });
+      U.text(FX.newIn(untilMidnight()), 476, y + 111, 27, P.ink, { weight: 900, max: 310 });
       ql.forEach((q, i) => {
         const qy = y + 166 + i * 224;
         U.tile(L, qy, R - L, 200, { r: 34, tone: q.done && !q.claimed ? P.mint : null, glow: q.done && !q.claimed ? "rgba(76,203,142," + (0.5 + 0.4 * Math.sin(now() * 6)) + ")" : null });
@@ -2723,7 +2740,7 @@
         if (!it.owned) { g.fillStyle = "rgba(255,255,255,0.22)"; U.rr(x + 4, y + 4, tw - 8, th - 8, 28); g.fill(); }
         /* podpis i stan */
         g.fillStyle = it.sel ? P.butter[1] : trying ? P.lilac[1] : "#5DB4EC"; U.rr(x + 10, y + th - 56, tw - 20, 46, 23); g.fill();
-        U.text(it.name, x + tw / 2, y + th - 32, 25, "#FFFFFF", { stroke: it.sel ? P.butter[2] : trying ? P.lilac[2] : "#2D7FC0", sw: 6, max: tw - 40, drop: false });
+        U.text(it.name, x + tw / 2, y + th - 32, 25, "#FFFFFF", { stroke: it.sel ? P.butter[2] : trying ? P.lilac[2] : "#2D7FC0", sw: 6, max: tw - 30, drop: false });
         if (it.sel) { g.fillStyle = P.outline; g.beginPath(); g.arc(x + tw - 26, y + 26, 25, 0, 7); g.fill(); g.fillStyle = P.mint[1]; g.beginPath(); g.arc(x + tw - 26, y + 26, 20, 0, 7); g.fill(); I.check(x + tw - 26, y + 26, 14, "#FFFFFF"); }
         else if (it.lock) {
           const fs2 = rows > 2 ? 21 : 24, ph2 = rows > 2 ? 36 : 44, py2 = rows > 2 ? 8 : 12, ic = rows > 2 ? 13 : 15;
@@ -2768,7 +2785,7 @@
     function plateBody(s, g, d, k) {
       const slide = (1 - easeOut(k)) * 60, SL = window.Slowa, lang = window.I18N.lang, PL = M.plate();
       g.save(); g.translate(0, slide); g.globalAlpha = easeOut(k);
-      naglowek("pBack", TX("PLAKIETKA"), 380, s);
+      naglowek("pBack", TX("PLAKIETKA"), 356, s);
       coinsPill();
       /* podgląd: przymierzane tło albo ramka; podskok po zmianie */
       const tr = d.try && d.try.cat === d.tab ? d.try : null, over = tr ? { [tr.cat]: tr.id } : {};
@@ -3426,7 +3443,7 @@
     /* ---------- OPCJE ---------- */
     SCREENS.settings = (s) => {
       /* wiersze: dźwięk, muzyka, [wibracje, gdy telefon je ma], [prototyp koła, tylko poza aplikacją ze sklepu], język; brakujący wiersz skraca okienko */
-      const wib = A.canVib && !pc(), klaw = pc();                 // komputer: zamiast wibracji ściąga z klawiszami
+      const klaw = pc() && !!window.AHOY_MYSZ, wib = A.canVib && !klaw;      // komputer: zamiast wibracji ściąga z klawiszami (tablet w poziomie ich nie ma)
       const nRows = 3 + (wib || klaw ? 1 : 0) + (rkJest() ? 1 : 0) + (A.dev ? 2 : 0), cut = (5 - nRows) * 134, dod = A.pomiar() !== null && window.Reklamy && window.Reklamy.privacyRequired() ? 50 : 0;     // dod: trzeci rząd linków na dole
       const g = c(), inLevel = A.inLevel(), bezLinkow = window.AHOY && window.AHOY.portal ? 60 : 0, y = 380 + cut / 2 + bezLinkow / 2 - dod / 2, h = 1102 - cut - bezLinkow + dod;
       const end = popup(s, y, h, TX("OPCJE"), P.sky, { rw: 400, coins: false });
@@ -3466,6 +3483,7 @@
       let ri = 2;
       if (klaw) {
         const ry = y + 120 + ri++ * 134, kl = [["R", TX("od nowa")], ["1 2 3", TX("dopalacze")], ["Esc", TX("wróć")]];
+        if (window.AHOY_ZASADY && window.AHOY_ZASADY.bezEsc) kl[2] = ["Enter", TX("dalej")];
         U.tile(110, ry, 680, 110, { r: 32 });
         let f0, sz, luz;
         const licz = () => {
@@ -3564,7 +3582,7 @@
           if (i) { g.fillStyle = P.line; g.fillRect(lx + 18, iy, drop.w - 36, 3); }
           U.text(I18.names[l], lx + 26, iy + ih / 2 + 2, 32, P.ink, { align: "left", drop: false });
           if (act) I.check ? I.check(lx + drop.w - 40, iy + ih / 2, 18) : U.text("✓", lx + drop.w - 40, iy + ih / 2 + 2, 32, P.mint[2], { drop: false });
-          hit("lang" + l, lx, iy, drop.w, ih, () => { s.data.langOpen = false; if (act) return; I18.set(l); location.reload(); });
+          hit("lang" + l, lx, iy, drop.w, ih, () => { s.data.langOpen = false; if (act) return; I18.set(l); if (window.AHOY_ZAPISZ) window.AHOY_ZAPISZ().then(() => location.reload()); else location.reload(); });
         });
       }
     };
@@ -3635,7 +3653,7 @@
       env.itemIcon(s.data.id, 0, -6, 1.3);
       g.restore();
       U.text(it.name, 450, y + 430, 54, P.ink);
-      U.wrap(it.about, 450, y + 488, 640, 27, P.ink2, 36);
+      U.wrap(it.about, 450, y + 488, 640, 27, P.ink2, 36, { pas: [y + 468, y + 554] });
       U.pill(170, y + 560, 560, 64, "#E6F9EE");
       U.text(FX.giftStart(s.data.gift), 450, y + 593, 28, P.mint[2], { max: 520 });
       end();
@@ -3697,7 +3715,7 @@
       f.icon(0, 0, 1);
       g.restore();
       U.text(TX(f.title), 450, y + 440, 52, P.ink, { max: 680 });
-      U.wrap(TX(f.about), 450, y + 500, 640, 28, P.ink2, 38);
+      U.wrap(TX(f.about), 450, y + 500, 640, 28, P.ink2, 38, { pas: [y + 482, y + 672] });
       end();
       if (since(s) < 0.6) return;
       /* w trakcie poziomu tylko informacja (ikonka czeka w porcie), w porcie od razu otwiera nowość */
