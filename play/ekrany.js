@@ -644,22 +644,24 @@
       /* woda żyje: fale płyną od horyzontu ku graczowi (bliżej = szybciej, szerzej, wyraźniej), do tego błyski i migotanie */
       const persp = (u) => u * u;                                      // 0 = horyzont, 1 = dół ekranu
       g.save(); g.lineCap = "round"; g.lineJoin = "round";
-      const waveLine = (y, half, amp, wl, ph, dy) => {
-        g.beginPath();
-        for (let x = 450 - half; x <= 450 + half; x += 10) {
-          const yy = y + dy + Math.sin((x / wl) + ph) * amp + Math.sin(x / (wl * 0.37) - ph * 1.3) * amp * 0.35;
-          if (x === 450 - half) g.moveTo(x, yy); else g.lineTo(x, yy);
+      /* kształt fali liczony raz na dolinę i grzbiet; bliskie fale są długie, więc wystarczą im rzadsze punkty (31.12: na szerokim oknie to była 1/3 czasu klatki) */
+      const waveLine = (y, half, amp, wl, ph) => {
+        const p = new Path2D(), krok = Math.max(10, wl * 0.2);
+        for (let x = 450 - half, i = 0; x <= 450 + half + krok; x += krok, i++) {
+          const yy = y + Math.sin((x / wl) + ph) * amp + Math.sin(x / (wl * 0.37) - ph * 1.3) * amp * 0.35;
+          if (i) p.lineTo(x, yy); else p.moveTo(x, yy);
         }
-        g.stroke();
+        return p;
       };
       for (let i = 0; i < 20; i++) {                                   // fale w poprzek kanału: ciemna dolina + jasny grzbiet
         const u = (i / 20 + t * 0.045) % 1, e = persp(u), y = HZ + 10 + e * (H - HZ);
         const half = Math.max(520, (view().x1 - view().x0) / 2 + 40), amp = 2 + 12 * e, wl = 36 + 140 * e, ph = t * 2.2 + i * 1.7;
         const fade = Math.min(1, u * 5) * Math.min(1, (1 - u) * 4);
         g.globalAlpha = (0.10 + 0.20 * e) * fade; g.strokeStyle = "#0A7FA6"; g.lineWidth = 3 + 10 * e;
-        waveLine(y, half, amp, wl, ph, 4 + 6 * e);
+        const fala = waveLine(y, half, amp, wl, ph), dol = 4 + 6 * e;
+        g.translate(0, dol); g.stroke(fala); g.translate(0, -dol);
         g.globalAlpha = (0.22 + 0.40 * e) * fade; g.strokeStyle = "#FFFFFF"; g.lineWidth = 1.5 + 4 * e;
-        waveLine(y, half, amp, wl, ph, 0);
+        g.stroke(fala);
       }
       for (let i = 0; i < 44; i++) {                                   // błyski: krótkie łuki, płyną i mrugają
         const u = ((i * 0.6180339 + t * 0.09) % 1), e = persp(u);

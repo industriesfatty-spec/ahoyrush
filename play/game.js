@@ -1121,8 +1121,8 @@
       if (!gl) return false;
       const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
       const pr = gl.createProgram();
-      gl.attachShader(pr, sh(gl.VERTEX_SHADER, "attribute vec2 p;attribute vec2 t;attribute float a;uniform vec2 r;varying vec2 vt;varying float va;" +
-        "void main(){gl_Position=vec4(p.x/r.x*2.0-1.0,1.0-p.y/r.y*2.0,0.0,1.0);vt=t;va=a;}"));
+      gl.attachShader(pr, sh(gl.VERTEX_SHADER, "attribute vec2 p;attribute vec2 t;attribute float a;uniform vec2 r;uniform vec2 o;varying vec2 vt;varying float va;" +
+        "void main(){vec2 q=(p-o)/r;gl_Position=vec4(q.x*2.0-1.0,1.0-q.y*2.0,0.0,1.0);vt=t;va=a;}"));
       gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, "precision mediump float;uniform sampler2D s;varying vec2 vt;varying float va;void main(){gl_FragColor=texture2D(s,vt)*va;}"));
       gl.linkProgram(pr);
       if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
@@ -1163,7 +1163,7 @@
       gl.enableVertexAttribArray(at("t")); gl.vertexAttribPointer(at("t"), 2, gl.FLOAT, false, 20, 8);
       gl.enableVertexAttribArray(at("a")); gl.vertexAttribPointer(at("a"), 1, gl.FLOAT, false, 20, 16);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      CG.res = gl.getUniformLocation(pr, "r");
+      CG.res = gl.getUniformLocation(pr, "r"); CG.org = gl.getUniformLocation(pr, "o"); CG.key = "";
       cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (CG.cv === cv) CG.ok = false; });
       cv.addEventListener("webglcontextrestored", () => { if (CG.cv === cv) { CG.ok = null; CG.cv = null; } });      // karta graficzna wróciła: budujemy szybki tłum od nowa
       CG.cv = cv; CG.gl = gl; CG.ok = true;
@@ -1184,14 +1184,26 @@
     CG.n++;
   }
   function crowdFlush() {
-    const gl = CG.gl, cv = CG.cv;
-    if (cv.width !== canvas.width || cv.height !== canvas.height) { cv.width = canvas.width; cv.height = canvas.height; }
+    const gl = CG.gl, cv = CG.cv, d = CG.data, cw = canvas.width, ch = canvas.height;
+    /* 31.12: płótno tłumu obejmuje tylko marynarzy, a nie całe okno. Na szerokim monitorze (3440 px) czyszczenie i kopiowanie
+       całego okna co klatkę niepotrzebnie obciążało kartę graficzną. Rozmiar tylko rośnie (w skokach co 64 px),
+       bo zmiana rozmiaru płótna też kosztuje; od nowa liczymy go przy zmianie okna i poziomu. */
+    let x0 = cw, y0 = ch, x1 = 0, y1 = 0;
+    for (let i = 0, n = CG.n * 30; i < n; i += 30) {            // róg 0 = lewy górny, wierzchołek 5 = prawy dolny
+      if (d[i] < x0) x0 = d[i]; if (d[i + 1] < y0) y0 = d[i + 1]; if (d[i + 25] > x1) x1 = d[i + 25]; if (d[i + 26] > y1) y1 = d[i + 26];
+    }
+    x0 = Math.max(0, Math.floor(x0) - 1); y0 = Math.max(0, Math.floor(y0) - 1); x1 = Math.min(cw, Math.ceil(x1) + 1); y1 = Math.min(ch, Math.ceil(y1) + 1);
+    if (x1 <= x0 || y1 <= y0) return;                           // wszyscy poza oknem
+    const key = cw + "x" + ch + "|" + level + "|" + state.level.map, up = (v) => Math.ceil(v / 64) * 64;
+    const nw = Math.max(up(x1 - x0), CG.key === key ? cv.width : 0), nh = Math.max(up(y1 - y0), CG.key === key ? cv.height : 0);
+    CG.key = key;
+    if (cv.width !== nw || cv.height !== nh) { cv.width = nw; cv.height = nh; }
     gl.viewport(0, 0, cv.width, cv.height);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.uniform2f(CG.res, cv.width, cv.height);
+    gl.uniform2f(CG.res, cv.width, cv.height); gl.uniform2f(CG.org, x0, y0);
     gl.bufferData(gl.ARRAY_BUFFER, CG.data.subarray(0, CG.n * 30), gl.DYNAMIC_DRAW);
     gl.drawArrays(gl.TRIANGLES, 0, CG.n * 6);
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(cv, 0, 0); ctx.restore();
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(cv, x0, y0); ctx.restore();
   }
   /* tłum: wszyscy cały czas lekko maszerują w miejscu, a przy przesuwaniu kolejki kroki są żywsze */
   const crowdList = [], crowdTaken = new Map(), byDepth = (a, b) => a[0] - b[0], POSES = {};      // te same co klatkę, żeby nie robić śmieci w pamięci
